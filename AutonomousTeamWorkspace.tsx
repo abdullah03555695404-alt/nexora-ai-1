@@ -1,0 +1,352 @@
+import React, { useState, useRef } from 'react';
+import {
+  Bot,
+  CheckCircle2,
+  ChevronRight,
+  Code2,
+  Cpu,
+  FileText,
+  Loader2,
+  Pause,
+  Play,
+  RefreshCcw,
+  Save,
+  ShieldCheck,
+  Terminal,
+  Trash2,
+  Wrench,
+  XCircle,
+} from 'lucide-react';
+import type { Lang, VaultItem } from '../types/nexora';
+import { apiFetch } from '../utils/api';
+
+export interface AgentTask {
+  id: string;
+  title: string;
+  agent: 'architect' | 'coder' | 'tester' | 'debugger';
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'blocked';
+  prompt: string;
+  output?: string;
+  error?: string;
+  testResult?: 'PASS' | 'FAIL' | 'BLOCKED';
+}
+
+interface AutonomousTeamWorkspaceProps {
+  lang: Lang;
+  authToken?: string | null;
+  onSaveToVault: (item: Omit<VaultItem, 'id' | 'createdAt'>) => void;
+  onOpenInBuilder?: (code: string, projectName: string) => void;
+}
+
+export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = ({
+  lang,
+  authToken = null,
+  onSaveToVault,
+  onOpenInBuilder,
+}) => {
+  const [goalPrompt, setGoalPrompt] = useState('');
+  const [tasks, setTasks] = useState<AgentTask[]>([]);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [savingId, setSavingId] = useState<string | null>(null);
+
+  const runningRef = useRef(false);
+  const pausedRef = useRef(false);
+  runningRef.current = running;
+  pausedRef.current = paused;
+
+  const handleBreakdown = async () => {
+    if (!goalPrompt.trim() || running) return;
+    setErrorMsg('');
+    setRunning(true);
+    setPaused(false);
+    try {
+      const resp = await apiFetch(
+        '/api/autonomous/breakdown',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt: goalPrompt }),
+        },
+        authToken
+      );
+      const data = (await resp.json()) as { success?: boolean; tasks?: AgentTask[]; error?: string };
+      if (!resp.ok || !data.success || !data.tasks) {
+        throw new Error(data.error || 'Failed to breakdown autonomous goal.');
+      }
+      setTasks(data.tasks);
+      // Start autonomous execution loop
+      void executeLoop(data.tasks);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Autonomous team initialization failed.');
+      setRunning(false);
+    }
+  };
+
+  const executeLoop = async (initialTasks: AgentTask[]) => {
+    let currentTasks = [...initialTasks];
+    for (let i = 0; i < currentTasks.length; i++) {
+      while (pausedRef.current && runningRef.current) {
+        await new Promise((r) => setTimeout(r, 400));
+      }
+      if (!runningRef.current) break;
+
+      const t = currentTasks[i];
+      setActiveTaskId(t.id);
+      currentTasks[i] = { ...t, status: 'running' };
+      setTasks([...currentTasks]);
+
+      try {
+        const resp = await apiFetch(
+          '/api/autonomous/execute-task',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ task: t }),
+          },
+          authToken
+        );
+        const data = (await resp.json()) as { success?: boolean; task?: AgentTask; error?: string };
+        if (!resp.ok || !data.success || !data.task) {
+          throw new Error(data.error || `Task ${t.id} execution failed.`);
+        }
+        currentTasks[i] = data.task;
+        setTasks([...currentTasks]);
+      } catch (err) {
+        currentTasks[i] = {
+          ...t,
+          status: 'failed',
+          error: err instanceof Error ? err.message : 'Execution error',
+          testResult: 'FAIL',
+        };
+        setTasks([...currentTasks]);
+        setErrorMsg(currentTasks[i].error || 'Task failed');
+        break;
+      }
+    }
+    setRunning(false);
+    setActiveTaskId(null);
+  };
+
+  const agentIcons = {
+    architect: <Cpu className="w-4 h-4 text-purple-400" />,
+    coder: <Code2 className="w-4 h-4 text-blue-400" />,
+    tester: <ShieldCheck className="w-4 h-4 text-emerald-400" />,
+    debugger: <Wrench className="w-4 h-4 text-amber-400" />,
+  };
+
+  return (
+    <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-5">
+      <div className="max-w-[920px] mx-auto w-full space-y-4">
+        {/* Header */}
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 space-y-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[var(--accent)]/15 border border-[var(--accent)]/30 flex items-center justify-center">
+              <Bot className="w-5 h-5 text-[var(--accent)]" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-bold">
+                {lang === 'ur'
+                  ? 'خودکار AI ٹیم اور سافٹ ویئر انجینئرنگ کا نظام'
+                  : lang === 'ar'
+                    ? 'فريق الذكاء الاصطناعي المستقل وهندسة البرمجيات'
+                    : 'Autonomous AI Team & Software Engineering System'}
+              </h2>
+              <p className="text-xs text-[var(--muted)]">
+                {lang === 'ur'
+                  ? 'آرکیٹیکٹ، کوڈر، ٹیسٹر اور ڈیباگر ایجنٹس پر مشتمل خودکار پیداواری لوپ۔'
+                  : lang === 'ar'
+                    ? 'حلقة عمل تلقائية تتألف من مهندس معماري ومبرمج ومختبر ومصحح أخطاء.'
+                    : 'Multi-agent orchestration loop with Architect, Coder, Tester, and Debugger specialists.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex gap-2">
+              <input
+                type="text"
+                dir="auto"
+                disabled={running}
+                value={goalPrompt}
+                onChange={(e) => setGoalPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleBreakdown();
+                }}
+                placeholder={
+                  lang === 'ur'
+                    ? 'مثال کے طور پر: ایک جدید کار چلانے والا ٹاسک مینیجر ایپ بنائیں...'
+                    : lang === 'ar'
+                      ? 'مثال: أنشئ تطبيق إدارة مهام حديث...'
+                      : 'e.g. Build a fully responsive Kanban board app with drag and drop...'
+                }
+                className="flex-1 min-h-[42px] px-3.5 text-xs sm:text-sm rounded-xl border border-[var(--border)] bg-[var(--surface-2)] disabled:opacity-50"
+              />
+              <button
+                type="button"
+                disabled={!goalPrompt.trim() || running}
+                onClick={() => void handleBreakdown()}
+                className="min-h-[42px] px-4 rounded-xl bg-[var(--accent)] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-50 cursor-pointer shrink-0"
+              >
+                {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+                <span>
+                  {lang === 'ur' ? 'ٹیم شروع کریں' : lang === 'ar' ? 'بدء الفريق' : 'Deploy Team'}
+                </span>
+              </button>
+            </div>
+
+            {running && (
+              <div className="flex items-center justify-between pt-2">
+                <div className="flex items-center gap-2 text-xs text-[var(--accent)] font-medium">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>
+                    {lang === 'ur' ? 'ایجنٹس کام کر رہے ہیں...' : lang === 'ar' ? 'العملاء يعملون...' : 'Agents actively processing workflow...'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPaused(!paused)}
+                    className="min-h-[32px] px-3 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {paused ? <Play className="w-3 h-3 text-emerald-500" /> : <Pause className="w-3 h-3 text-amber-500" />}
+                    <span>{paused ? (lang === 'ur' ? 'دوبارہ شروع کریں' : 'Resume') : (lang === 'ur' ? 'روکیں' : 'Pause')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRunning(false);
+                      setPaused(false);
+                    }}
+                    className="min-h-[32px] px-3 rounded-lg border border-red-500/30 text-red-500 text-xs inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <XCircle className="w-3 h-3" />
+                    <span>{lang === 'ur' ? 'منسوخ' : 'Stop'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {errorMsg && (
+          <div className="px-3.5 py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-500">
+            {errorMsg}
+          </div>
+        )}
+
+        {/* Tasks Stream */}
+        {tasks.length > 0 && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-xs font-semibold text-[var(--muted)] px-1">
+              <span>{lang === 'ur' ? 'ٹاسک کیو اور ایجنٹ کی کارروائی' : 'Agent Pipeline & Tasks'} ({tasks.filter(t => t.status === 'completed').length}/{tasks.length})</span>
+              <span className="font-mono">PASS / FAIL Audited</span>
+            </div>
+
+            <div className="space-y-2.5">
+              {tasks.map((task, idx) => {
+                const isRunning = task.id === activeTaskId;
+                const isCompleted = task.status === 'completed';
+                const isFailed = task.status === 'failed';
+                return (
+                  <div
+                    key={task.id}
+                    className={`rounded-2xl border p-4 space-y-3 transition-colors ${
+                      isRunning
+                        ? 'border-[var(--accent)] bg-[var(--accent)]/5 shadow-md'
+                        : isCompleted
+                          ? 'border-emerald-500/30 bg-[var(--surface)]'
+                          : isFailed
+                            ? 'border-red-500/30 bg-[var(--surface)]'
+                            : 'border-[var(--border)] bg-[var(--surface)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-7 h-7 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] flex items-center justify-center shrink-0">
+                          {agentIcons[task.agent]}
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--muted)] block">
+                            Agent: {task.agent}
+                          </span>
+                          <h4 className="text-xs sm:text-sm font-semibold truncate text-[var(--text)]">
+                            {idx + 1}. {task.title}
+                          </h4>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {task.testResult && (
+                          <span
+                            className={`text-[11px] font-mono px-2 py-0.5 rounded-md font-bold ${
+                              task.testResult === 'PASS'
+                                ? 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30'
+                                : 'bg-red-500/15 text-red-500 border border-red-500/30'
+                            }`}
+                          >
+                            {task.testResult}
+                          </span>
+                        )}
+                        {isCompleted && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
+                        {isRunning && <Loader2 className="w-4 h-4 text-[var(--accent)] animate-spin" />}
+                        {isFailed && <XCircle className="w-4 h-4 text-red-500" />}
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-[var(--muted)] italic">{task.prompt}</p>
+
+                    {task.output && (
+                      <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 space-y-2">
+                        <pre className="max-h-56 overflow-auto text-xs font-mono whitespace-pre-wrap break-words text-[var(--text)]">
+                          {task.output}
+                        </pre>
+                        <div className="flex items-center justify-end gap-2 pt-1 border-t border-[var(--border)]">
+                          {task.agent === 'coder' && onOpenInBuilder && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const match = task.output?.match(/```(?:tsx|jsx|html)?\s*([\s\S]*?)```/i);
+                                const code = match ? match[1].trim() : task.output || '';
+                                onOpenInBuilder(code, 'Autonomous Component');
+                              }}
+                              className="min-h-[30px] px-2.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Terminal className="w-3.5 h-3.5 text-[var(--accent)]" />
+                              <span>{lang === 'ur' ? 'بلڈر میں کھولیں' : 'Open in Builder'}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSaveToVault({
+                                title: `Autonomous Agent: ${task.agent.toUpperCase()}`,
+                                kind: task.agent === 'coder' ? 'code' : 'note',
+                                filename: `autonomous-${task.agent}.${task.agent === 'coder' ? 'tsx' : 'md'}`,
+                                mimeType: task.agent === 'coder' ? 'text/tsx' : 'text/markdown',
+                                content: task.output || '',
+                                source: 'Autonomous AI Team',
+                              });
+                              setSavingId(task.id);
+                              setTimeout(() => setSavingId(null), 1500);
+                            }}
+                            className="min-h-[30px] px-2.5 rounded-lg bg-[var(--accent)] text-white text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            <span>{savingId === task.id ? (lang === 'ur' ? 'محفوظ ہوگیا' : 'Saved!') : (lang === 'ur' ? 'والٹ میں محفوظ کریں' : 'Save to Vault')}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
