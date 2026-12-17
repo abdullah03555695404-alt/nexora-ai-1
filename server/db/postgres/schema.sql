@@ -1,6 +1,5 @@
 -- NEXORA shared PostgreSQL schema. Apply only after an approved DB is provisioned.
 BEGIN;
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE TABLE IF NOT EXISTS agents (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL, department text NOT NULL, provider text NOT NULL, model text NOT NULL DEFAULT '', state text NOT NULL CHECK(state IN ('candidate','testing','active','canary','paused','retired','quarantined')), capabilities jsonb NOT NULL DEFAULT '[]', cost_micros bigint NOT NULL DEFAULT 0 CHECK(cost_micros>=0), daily_cost_cap_micros bigint NOT NULL DEFAULT 0 CHECK(daily_cost_cap_micros>=0), performance_score numeric(5,4), traffic_percent integer NOT NULL DEFAULT 0 CHECK(traffic_percent BETWEEN 0 AND 100), last_evaluated_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -17,7 +16,7 @@ CREATE TABLE IF NOT EXISTS dead_letter_queue (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), task_id uuid NOT NULL UNIQUE REFERENCES tasks(id), attempts integer NOT NULL, error text NOT NULL, failed_at timestamptz NOT NULL DEFAULT now(), reviewed_at timestamptz, resolution text
 );
 CREATE TABLE IF NOT EXISTS daily_reports (
- id uuid PRIMARY KEY DEFAULT gen_random_uuid(), report_day date NOT NULL, scope text NOT NULL CHECK(scope IN ('company','department')), department text, metrics jsonb NOT NULL, evidence jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(report_day,scope,department)
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), report_day date NOT NULL, scope text NOT NULL CHECK(scope IN ('company','department')), department text, metrics jsonb NOT NULL, evidence jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now(), UNIQUE NULLS NOT DISTINCT (report_day,scope,department)
 );
 CREATE TABLE IF NOT EXISTS audit_logs (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), actor text NOT NULL, event text NOT NULL, entity_type text NOT NULL, entity_id text NOT NULL, details jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now()
