@@ -13,6 +13,7 @@ import { unifiedChatRoutes } from './server/routes/unifiedChatRoutes.ts';
 import { websiteRoutes } from './server/routes/websiteRoutes.ts';
 import { workspaceRoutes } from './server/routes/workspaceRoutes.ts';
 import { autonomousRoutes } from './server/routes/autonomousRoutes.ts';
+import { agentRoutes } from './server/routes/agentRoutes.ts';
 import { attachLiveVoiceWebSocket } from './server/liveVoiceWs.ts';
 
 async function startServer() {
@@ -47,6 +48,7 @@ async function startServer() {
   app.use('/api', websiteRoutes);
   app.use('/api', workspaceRoutes);
   app.use('/api', autonomousRoutes);
+  app.use('/api', agentRoutes);
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });

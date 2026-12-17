@@ -1,0 +1,14 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"NEXORA Agent Task",
+  "type":"object",
+  "required":["kind","prompt"],
+  "properties":{
+    "kind":{"enum":["research","code","image","website","app"]},
+    "title":{"type":"string","maxLength":160},
+    "prompt":{"type":"string","minLength":1,"maxLength":20000},
+    "priority":{"type":"integer","minimum":0,"maximum":10},
+    "payload":{"type":"object"}
+  },
+  "additionalProperties":false
+}
