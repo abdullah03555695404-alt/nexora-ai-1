@@ -1,7 +1,7 @@
 # NEXORA AI — Autonomous Company Production Blueprint
 
 ## Safety boundary
-All work is staged on \`repair/nexora-full-repair-20261217\`. Never push to main, promote Production, provision a paid service, or send public posts without explicit approval. The discovery target is up to 100 candidates/day; it is not an instruction to activate 100 tools. Every integration remains pending until verified, sandbox-tested, within cost/quota policy, and separately approved by an administrator.
+All work is staged on \`repair/nexora-full-repair-20261217\`. Never push to main, promote Production, provision a paid service, or send public posts without explicit approval. The discovery target is up to 100 candidates/day; it is not an instruction to activate 100 tools. Every integration remains pending until verified, sandbox-tested, within cost/quota policy, HTTPS host-allowlisted, and separately approved by an administrator. The default allowlist is empty (fail closed).
 
 ## Current runtime truth
 The existing Agent Engine is request-driven and uses SQLite plus the current provider registry. It is not a persistent always-on worker. The PostgreSQL schema and queue adapter in this branch are implementation building blocks; they are not connected to a live database until a PG driver, DATABASE_URL, network policy, migration, backup policy, and integration tests are approved and configured. Vercel Cron can invoke a protected endpoint, but Cron alone is not a durable worker. A continuously running worker needs a supported process host or queue consumer. Do not claim jobs ran unless the worker recorded a completion event.
