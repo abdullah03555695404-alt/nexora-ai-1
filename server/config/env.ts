@@ -41,4 +41,13 @@ export const env: AppEnv = {
   enablePaidGeminiMedia: process.env.ENABLE_PAID_GEMINI_MEDIA === 'true',
   removeBgApiKey: (process.env.REMOVEBG_API_KEY || '').trim(),
   runwayApiKey: (process.env.RUNWAY_API_KEY || '').trim(),
-  replicateApiToken: (process.env.REPLICATE_API_TOKEN |¶»§q«^
+  replicateApiToken: (process.env.REPLICATE_API_TOKEN || '').trim(),
+  imageApiUrl: (process.env.IMAGE_API_URL || '').trim(),
+  imageApiKey: (process.env.IMAGE_API_KEY || '').trim(),
+  imageModel: (process.env.IMAGE_MODEL || 'gpt-image-1').trim(),
+  videoCreateUrl: (process.env.VIDEO_CREATE_URL || '').trim(),
+  videoStatusUrlTemplate: (process.env.VIDEO_STATUS_URL_TEMPLATE || '').trim(),
+  videoApiKey: (process.env.VIDEO_API_KEY || '').trim(),
+  googleClientId: (process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '').trim(),
+  googleRedirectUri: (process.env.GOOGLE_REDIRECT_URI || '').trim(),
+};

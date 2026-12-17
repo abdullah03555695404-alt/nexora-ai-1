@@ -29,4 +29,37 @@ const RAW_STICKERS: Array<{ id: string; label: string; svg: string }> = [
   {
     id: 'seal-ur',
     label: 'نیکسورا Badge',
-    svg: `<svg xmlns="h���q�^
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 190 76"><rect x="4" y="4" width="182" height="68" rx="14" fill="#0f172a" stroke="#38bdf8" stroke-width="4"/><text x="95" y="48" font-family="sans-serif" font-weight="700" font-size="28" fill="#ffffff" text-anchor="middle">نیکسورا AI</text></svg>`,
+  },
+  {
+    id: 'arrow',
+    label: 'Pointer',
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><path d="M18 64 H88 M64 36 L98 64 L64 92" fill="none" stroke="#f97316" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  },
+];
+
+export const STICKER_PRESETS: StickerPreset[] = RAW_STICKERS.map((s) => ({
+  ...s,
+  dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(s.svg)}`,
+}));
+
+export async function stickerPresetToPngFile(preset: StickerPreset): Promise<File> {
+  const img = new Image();
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error('Unable to render sticker'));
+    img.src = preset.dataUrl;
+  });
+  const w = img.naturalWidth || 256;
+  const h = img.naturalHeight || 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w * 2;
+  canvas.height = h * 2;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  }
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) throw new Error('Sticker PNG export failed');
+  return new File([blob], `sticker-${preset.id}.png`, { type: 'image/png' });
+}
