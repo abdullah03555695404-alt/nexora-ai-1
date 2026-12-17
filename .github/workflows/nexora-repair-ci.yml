@@ -39,6 +39,11 @@ jobs:
       - name: Unit and security tests
         run: npm test
 
+      - name: Install headless browser for mobile smoke test
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+
       - name: Backend production startup smoke test
         shell: bash
         run: |
@@ -67,4 +72,5 @@ jobs:
           cat /tmp/nexora-status.json
           curl --silent --show-error --fail http://127.0.0.1:4173/ >/tmp/nexora-home.html
           grep -q 'id="root"' /tmp/nexora-home.html
-          echo "Backend API and frontend HTML smoke tests passed."
+          node scripts/smoke-browser.mjs
+          echo "Backend API and frontend browser smoke tests passed."
