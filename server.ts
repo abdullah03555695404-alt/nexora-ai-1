@@ -14,6 +14,7 @@ import { websiteRoutes } from './server/routes/websiteRoutes.ts';
 import { workspaceRoutes } from './server/routes/workspaceRoutes.ts';
 import { autonomousRoutes } from './server/routes/autonomousRoutes.ts';
 import { agentRoutes } from './server/routes/agentRoutes.ts';
+import { internalCronRoutes } from './server/routes/internalCronRoutes.ts';
 import { attachLiveVoiceWebSocket } from './server/liveVoiceWs.ts';
 
 async function startServer() {
