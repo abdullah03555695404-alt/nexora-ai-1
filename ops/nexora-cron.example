@@ -1,0 +1,11 @@
+# Example only. Configure with a host scheduler after NEXORA_CRON_SECRET is provisioned.
+# Use HTTPS and POST; do not place secret values in this file.
+# Convert PKT schedule to UTC: PKT 00:00 => UTC 19:00 previous day.
+0 19 * * * curl -fsS -X POST "$NEXORA_URL/api/internal/cron/queue_sweep" -H "Authorization: Bearer $NEXORA_CRON_SECRET"
+15 19 * * * curl -fsS -X POST "$NEXORA_URL/api/internal/cron/health_check" -H "Authorization: Bearer $NEXORA_CRON_SECRET"
+0 20 * * * curl -fsS -X POST "$NEXORA_URL/api/internal/cron/tool_discovery" -H "Authorization: Bearer $NEXORA_CRON_SECRET"
+0 21 * * * curl -fsS -X POST "$NEXORA_URL/api/internal/cron/production_work" -H "Authorization: Bearer $NEXORA_CRON_SECRET"
+0 22 * * * curl -fsS -X POST "$NEXORA_URL/api/internal/cron/retry_sweep" -H "Authorization: Bearer $NEXORA_CRON_SECRET"
+0 23 * * * curl -fsS -X POST "$NEXORA_URL/api/internal/cron/hr_review" -H "Authorization: Bearer $NEXORA_CRON_SECRET"
+0 0 * * * curl -fsS -X POST "$NEXORA_URL/api/internal/cron/report_prepare" -H "Authorization: Bearer $NEXORA_CRON_SECRET"
+0 1 * * * curl -fsS -X POST "$NEXORA_URL/api/internal/cron/report_finalize" -H "Authorization: Bearer $NEXORA_CRON_SECRET"

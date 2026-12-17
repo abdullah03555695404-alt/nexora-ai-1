@@ -1,0 +1,23 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"NEXORA Company Task Contract",
+  "type":"object",
+  "required":["id","ownerId","department","kind","title","prompt","priority","state","attempt","maxAttempts","checkpoint","idempotencyKey"],
+  "properties":{
+    "id":{"type":"string","format":"uuid"},
+    "ownerId":{"type":"string","minLength":1},
+    "department":{"enum":["management","planning","hr","accounting","research","writing","image","video","website","app","files","delivery","qa"]},
+    "kind":{"type":"string","minLength":1,"maxLength":80},
+    "title":{"type":"string","maxLength":180},
+    "prompt":{"type":"string","minLength":1,"maxLength":30000},
+    "priority":{"type":"integer","minimum":0,"maximum":100},
+    "state":{"enum":["queued","leased","running","retry_wait","succeeded","failed","dead_letter","cancelled"]},
+    "assignedAgentId":{"type":["string","null"],"format":"uuid"},
+    "attempt":{"type":"integer","minimum":0},
+    "maxAttempts":{"type":"integer","minimum":1,"maximum":8},
+    "checkpoint":{"type":"object"},
+    "result":{"type":["object","null"]},
+    "idempotencyKey":{"type":"string","minLength":8,"maxLength":200}
+  },
+  "additionalProperties":false
+}

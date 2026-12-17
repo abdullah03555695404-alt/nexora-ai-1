@@ -49,6 +49,7 @@ async function startServer() {
   app.use('/api', workspaceRoutes);
   app.use('/api', autonomousRoutes);
   app.use('/api', agentRoutes);
+  app.use('/api', internalCronRoutes);
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });

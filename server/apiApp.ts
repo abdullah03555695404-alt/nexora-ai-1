@@ -12,6 +12,7 @@ import { websiteRoutes } from './routes/websiteRoutes.ts';
 import { workspaceRoutes } from './routes/workspaceRoutes.ts';
 import { autonomousRoutes } from './routes/autonomousRoutes.ts';
 import { agentRoutes } from './routes/agentRoutes.ts';
+import { internalCronRoutes } from './routes/internalCronRoutes.ts';
 
 const app = express();
 app.disable('x-powered-by');
@@ -43,6 +44,7 @@ app.use('/api', websiteRoutes);
 app.use('/api', workspaceRoutes);
 app.use('/api', autonomousRoutes);
 app.use('/api', agentRoutes);
+  app.use('/api', internalCronRoutes);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API endpoint not found.' });
