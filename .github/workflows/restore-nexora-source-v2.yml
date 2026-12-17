@@ -23,7 +23,7 @@ jobs:
           mkdir -p /tmp/nexora-source
           unzip -q "NEXORA_AI_FINAL_UPGRADED (1).zip" -d /tmp/nexora-source
           cp -a /tmp/nexora-source/. .
-          find . -maxdepth 1 -type f -name '*.ts' ! -name 'server.ts' -delete
+          find . -maxdepth 1 -type f -name '*.ts' ! -name 'server.ts' ! -name 'vite.config.ts' -delete
           find . -maxdepth 1 -type f -name '*.tsx' -delete
           rm -f index.css
           rm -f bun.lock
