@@ -12,7 +12,7 @@
     "succeeded":{"type":"integer","minimum":0},
     "failed":{"type":"integer","minimum":0},
     "successRate":{"type":["number","null"],"minimum":0,"maximum":100},
-    "costMicros":{"type":"integer","minimum":0},
+    "costMicros":{"type":["integer","null"],"minimum":0},
     "quotaUsed":{"type":["integer","null"],"minimum":0},
     "quotaLimit":{"type":["integer","null"],"minimum":0},
     "departments":{"type":"array","items":{"type":"object","required":["department","tasksCreated","succeeded","failed","deadLettered","outputs","verifiedEngagement","costMicros"],"properties":{"department":{"type":"string"},"tasksCreated":{"type":"integer","minimum":0},"succeeded":{"type":"integer","minimum":0},"failed":{"type":"integer","minimum":0},"deadLettered":{"type":"integer","minimum":0},"outputs":{"type":["integer","null"],"minimum":0},"verifiedEngagement":{"type":["number","null"],"minimum":0},"costMicros":{"type":"integer","minimum":0}},"additionalProperties":false}},
