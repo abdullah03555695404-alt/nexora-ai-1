@@ -15,7 +15,7 @@
     "costMicros":{"type":["integer","null"],"minimum":0},
     "quotaUsed":{"type":["integer","null"],"minimum":0},
     "quotaLimit":{"type":["integer","null"],"minimum":0},
-    "departments":{"type":"array","items":{"type":"object","required":["department","tasksCreated","succeeded","failed","deadLettered","outputs","verifiedEngagement","costMicros"],"properties":{"department":{"type":"string"},"tasksCreated":{"type":"integer","minimum":0},"succeeded":{"type":"integer","minimum":0},"failed":{"type":"integer","minimum":0},"deadLettered":{"type":"integer","minimum":0},"outputs":{"type":["integer","null"],"minimum":0},"verifiedEngagement":{"type":["number","null"],"minimum":0},"costMicros":{"type":"integer","minimum":0}},"additionalProperties":false}},
+    "departments":{"type":"array","items":{"type":"object","required":["department","tasksCreated","succeeded","failed","deadLettered","outputs","verifiedEngagement","costMicros"],"properties":{"department":{"type":"string"},"tasksCreated":{"type":"integer","minimum":0},"succeeded":{"type":"integer","minimum":0},"failed":{"type":"integer","minimum":0},"deadLettered":{"type":"integer","minimum":0},"outputs":{"type":["integer","null"],"minimum":0},"verifiedEngagement":{"type":["number","null"],"minimum":0},"costMicros":{"type":["integer","null"],"minimum":0}},"additionalProperties":false}},
     "goals":{"type":"array","items":{"type":"string"}},
     "evidence":{"type":"array","items":{"type":"string"}}
   },
