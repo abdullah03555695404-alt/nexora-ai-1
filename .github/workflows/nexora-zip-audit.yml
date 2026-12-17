@@ -29,7 +29,7 @@ jobs:
 
           names = ["NEXORA_AI_FINAL_UPGRADED.zip", "NEXORA_AI_FINAL_UPGRADED (1).zip"]
           wanted = {"package.json", "vite.config.ts", "tsconfig.json", "vercel.json", "server.ts",
-                    "index.html", ".env.example", "metadata.json", "Dockerfile"}
+                    "index.html", ".env.example", "metadata.json", "Dockerfile", "env.ts"}
           data = {}
           for archive in names:
               with zipfile.ZipFile(archive) as z:
@@ -39,7 +39,7 @@ jobs:
                   selected = {}
                   for i in infos:
                       if i.filename.rsplit("/", 1)[-1] in wanted:
-                          selected[i.filename] = z.read(i).decode("utf-8", errors="replace")[:5000]
+                          selected[i.filename] = z.read(i).decode("utf-8", errors="replace")[:3000]
                   data[archive] = {"bytes": Path(archive).stat().st_size, "count": len(files),
                                    "files": files, "hashes": hashes, "selected": selected}
           a, b = (data[n] for n in names)
