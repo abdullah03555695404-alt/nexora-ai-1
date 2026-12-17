@@ -6,13 +6,7 @@ import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
-  const isVercelBuild = process.env.VERCEL === '1';
   return {
-    publicDir: isVercelBuild ? false : 'public',
-    build: {
-      outDir: isVercelBuild ? 'public' : 'dist',
-      emptyOutDir: !isVercelBuild,
-    },
     plugins: [
       react(),
       tailwindcss(),
