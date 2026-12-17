@@ -1,0 +1,70 @@
+name: NEXORA Repair CI
+
+on:
+  push:
+    branches:
+      - repair/nexora-full-repair-20261217
+  pull_request:
+    branches:
+      - main
+      - repair/nexora-full-repair-20261217
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: TypeScript check
+        run: npm run lint
+
+      - name: Production frontend build
+        run: npm run build
+
+      - name: Unit and security tests
+        run: npm test
+
+      - name: Backend production startup smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          NODE_ENV=production PORT=4173 NEXORA_DATA_DIR=/tmp/nexora-ci-data npm start >/tmp/nexora-server.log 2>&1 &
+          server_pid=$!
+          cleanup() {
+            kill "$server_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --silent --show-error --fail http://127.0.0.1:4173/api/platform/status >/tmp/nexora-status.json; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat /tmp/nexora-server.log
+            exit 1
+          fi
+          cat /tmp/nexora-status.json
+          curl --silent --show-error --fail http://127.0.0.1:4173/ >/tmp/nexora-home.html
+          grep -q 'id="root"' /tmp/nexora-home.html
+          echo "Backend API and frontend HTML smoke tests passed."
