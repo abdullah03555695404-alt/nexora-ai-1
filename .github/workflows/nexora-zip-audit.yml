@@ -28,74 +28,47 @@ jobs:
           from pathlib import Path
 
           names = ["NEXORA_AI_FINAL_UPGRADED.zip", "NEXORA_AI_FINAL_UPGRADED (1).zip"]
-          targets = ("package.json", "vite.config", "tsconfig", "vercel.json", "server.ts",
-                     "index.html", "main.tsx", "README", "DEPLOYMENT", ".env.example")
-          reports = {}
+          wanted = {"package.json", "vite.config.ts", "tsconfig.json", "vercel.json", "server.ts",
+                    "index.html", ".env.example", "metadata.json", "Dockerfile"}
+          data = {}
           for archive in names:
-              p = Path(archive)
-              if not p.exists():
-                  reports[archive] = {"error": "archive missing"}
-                  continue
-              with zipfile.ZipFile(p) as z:
+              with zipfile.ZipFile(archive) as z:
                   infos = [i for i in z.infolist() if not i.is_dir()]
                   files = sorted(i.filename for i in infos)
-                  hashes = {}
-                  for i in infos:
-                      data = z.read(i)
-                      hashes[i.filename] = hashlib.sha256(data).hexdigest()
+                  hashes = {i.filename: hashlib.sha256(z.read(i)).hexdigest() for i in infos}
                   selected = {}
                   for i in infos:
-                      base = i.filename.rsplit("/", 1)[-1]
-                      if any(base == t or base.startswith(t) for t in targets):
-                          if base == ".env" or base.startswith(".env."):
-                              if base != ".env.example":
-                                  continue
-                          try:
-                              txt = z.read(i).decode("utf-8")
-                          except Exception:
-                              continue
-                          selected[i.filename] = txt[:7000]
-                  reports[archive] = {
-                      "bytes": p.stat().st_size,
-                      "file_count": len(files),
-                      "files": files,
-                      "selected_text_files": selected,
-                      "sha256_by_path": hashes
-                  }
-          a, b = (reports.get(n, {}) for n in names)
-          af, bf = set(a.get("files", [])), set(b.get("files", []))
-          common = sorted(af & bf)
-          summary = {
-              "archives": {
-                  n: {k: v for k, v in reports[n].items() if k not in ("selected_text_files", "sha256_by_path")}
-                  for n in names
-              },
-              "only_in_first": sorted(af - bf),
-              "only_in_second": sorted(bf - af),
-              "same_path_different_content": sorted(
-                  p for p in common
-                  if a.get("sha256_by_path", {}).get(p) != b.get("sha256_by_path", {}).get(p)
-              ),
-              "selected_files": {
-                  n: reports[n].get("selected_text_files", {}) for n in names
-              }
+                      if i.filename.rsplit("/", 1)[-1] in wanted:
+                          selected[i.filename] = z.read(i).decode("utf-8", errors="replace")[:5000]
+                  data[archive] = {"bytes": Path(archive).stat().st_size, "count": len(files),
+                                   "files": files, "hashes": hashes, "selected": selected}
+          a, b = (data[n] for n in names)
+          af, bf = set(a["files"]), set(b["files"])
+          common = af & bf
+          report = {
+              "archives": {n: {"bytes": data[n]["bytes"], "count": data[n]["count"]} for n in names},
+              "only_in_first": sorted(af-bf),
+              "only_in_second": sorted(bf-af),
+              "different_content_same_path": sorted(p for p in common if a["hashes"][p] != b["hashes"][p]),
+              "file_trees": {n: data[n]["files"] for n in names},
+              "selected_config": {n: data[n]["selected"] for n in names}
           }
-          Path("zip-audit-report.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-          print(json.dumps(summary, indent=2))
+          Path("zip-audit-report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+          print(json.dumps(report, indent=2))
           PY
       - name: Publish audit summary
         if: always()
         run: |
           if [ -f zip-audit-report.json ]; then
-            echo '## NEXORA ZIP backup audit' >> "$GITHUB_STEP_SUMMARY"
             python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json
           d=json.load(open("zip-audit-report.json"))
+          print("## NEXORA ZIP backup audit")
           for name, info in d["archives"].items():
-              print(f"- **{name}:** {info.get('file_count','?')} files, {info.get('bytes','?')} bytes")
-          print(f"- Paths only in first archive: {len(d['only_in_first'])}")
-          print(f"- Paths only in second archive: {len(d['only_in_second'])}")
-          print(f"- Same paths with different content: {len(d['same_path_different_content'])}")
-          print("\nSee job logs for the full file listing and selected configuration/source files.")
+              print(f"- **{name}:** {info['count']} files, {info['bytes']} bytes")
+          print(f"- Only in first: {len(d['only_in_first'])}")
+          print(f"- Only in second: {len(d['only_in_second'])}")
+          print(f"- Same path with different contents: {len(d['different_content_same_path'])}")
+          print("- Full file tree and selected configuration files are in the job log.")
           PY
           fi
