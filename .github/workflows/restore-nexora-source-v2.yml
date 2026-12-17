@@ -23,6 +23,8 @@ jobs:
           mkdir -p /tmp/nexora-source
           unzip -q "NEXORA_AI_FINAL_UPGRADED (1).zip" -d /tmp/nexora-source
           cp -a /tmp/nexora-source/. .
+          find . -maxdepth 1 -type f \\( -name '*.ts' -o -name '*.tsx' \\) ! -name 'server.ts' -delete
+          rm -f index.css
           rm -f bun.lock
           node -e "const fs=require('fs'); const p=require('./package.json'); p.devDependencies.esbuild='^0.28.2'; fs.writeFileSync('package.json', JSON.stringify(p,null,2)+'\\n')"
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
