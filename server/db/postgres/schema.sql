@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS tasks_claim_idx ON tasks(state,available_at,priority DESC,created_at);
 CREATE INDEX IF NOT EXISTS tasks_agent_idx ON tasks(assigned_agent_id,state);
+CREATE TABLE IF NOT EXISTS hr_daily_discovery (day date PRIMARY KEY, candidates_discovered integer NOT NULL DEFAULT 0 CHECK(candidates_discovered BETWEEN 0 AND 100), updated_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS tool_registry (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL UNIQUE, provider text NOT NULL, api_base_url text NOT NULL, docs_url text NOT NULL, capabilities jsonb NOT NULL DEFAULT '[]', verify_status text NOT NULL DEFAULT 'pending', test_status text NOT NULL DEFAULT 'pending', evaluate_status text NOT NULL DEFAULT 'pending', approval_status text NOT NULL DEFAULT 'pending', active boolean NOT NULL DEFAULT false, quota_limit bigint NOT NULL DEFAULT 0, quota_remaining bigint NOT NULL DEFAULT 0, estimated_cost_micros bigint NOT NULL DEFAULT 0, daily_cost_cap_micros bigint NOT NULL DEFAULT 0, free_tier boolean NOT NULL DEFAULT false, metadata jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), CHECK(NOT active OR (verify_status='passed' AND test_status='passed' AND evaluate_status='passed' AND approval_status='approved' AND quota_remaining>0 AND estimated_cost_micros<=daily_cost_cap_micros))
 );
