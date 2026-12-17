@@ -1,0 +1,6 @@
+{
+  "name": "NEXORA AI",
+  "description": "Multilingual full-stack AI workspace platform supporting English, Urdu, and Arabic with streaming chat, research, coding, document OCR, voice studio, image & video editors, notes/tasks, and secure SQLite sync.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
