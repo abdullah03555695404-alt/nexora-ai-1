@@ -3,9 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+const defaultDataDir = process.env.VERCEL === '1'
+  ? path.join('/tmp', 'nexora-data')
+  : path.resolve(process.cwd(), 'data');
 const dataDir = process.env.NEXORA_DATA_DIR
   ? path.resolve(process.env.NEXORA_DATA_DIR)
-  : path.resolve(process.cwd(), 'data');
+  : defaultDataDir;
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 } else {
