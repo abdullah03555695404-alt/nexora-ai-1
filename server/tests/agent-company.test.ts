@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import {describe,it} from 'node:test';
 import {buildCompanyReport,renderDepartmentWhatsApp,renderEmailHtml,renderWhatsApp} from '../reports/reporting.ts';
 import {runDiscovery} from '../agents/hrLifecycle.ts';
+import {scoreSeniorCandidate} from '../agents/seniorAgentRecruiter.ts';
 import {runNightJob,type NightOps} from '../agents/nightlyScheduler.ts';
 import type {PgPool} from '../agents/postgresQueue.ts';
 describe('NEXORA autonomous company modules',()=>{
+ it('ranks senior talent using quality, latency, reliability, cost and security',()=>{const strong=scoreSeniorCandidate({samples:30,p50LatencyMs:100,p95LatencyMs:250,qualityScore:0.99,uptimeRatio:0.999,failureRate:0.001,costPerSuccessMicros:0,testPassed:true,securityPassed:true},5000);const slow=scoreSeniorCandidate({samples:30,p50LatencyMs:2000,p95LatencyMs:4900,qualityScore:0.99,uptimeRatio:0.999,failureRate:0.001,costPerSuccessMicros:0,testPassed:true,securityPassed:true},5000);assert.ok(strong.score>slow.score);assert.equal(strong.speedScore,0.95);});
  it('does not invent a success rate when no tasks were measured',()=>{const r=buildCompanyReport({day:'2026-12-17',activeAgents:0,hired:0,retired:0,tasksCreated:0,succeeded:0,failed:0,successRate:null,costMicros:0,quotaUsed:null,quotaLimit:null,departments:[],goals:[],evidence:[]});assert.equal(r.successRate,null);assert.match(renderWhatsApp(r),/نامعلوم/);});
  it('marks department metrics as unavailable instead of inventing output counts',()=>{const text=renderDepartmentWhatsApp('2026-12-17',{department:'video',tasksCreated:0,succeeded:0,failed:0,deadLettered:0,outputs:null,verifiedEngagement:null,costMicros:0});assert.match(text,/دستیاب نہیں/);});
  it('escapes user-controlled HTML fields in email reports',()=>{const r=buildCompanyReport({day:'2026-12-17<script>',activeAgents:1,hired:0,retired:0,tasksCreated:1,succeeded:1,failed:0,successRate:null,costMicros:0,quotaUsed:null,quotaLimit:null,departments:[],goals:['<img src=x onerror=alert(1)>'],evidence:['safe']});const html=renderEmailHtml(r);assert.equal(html.includes('<script>'),false);assert.equal(html.includes('<img'),false);});
