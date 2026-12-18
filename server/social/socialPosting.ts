@@ -1,0 +1,126 @@
+import {createHash,randomBytes} from 'node:crypto';
+import type {PgPool} from '../agents/postgresQueue.ts';
+import {withTenant} from '../db/postgres/tenant.ts';
+
+export type SocialPlatform='youtube'|'tiktok'|'instagram'|'facebook'|'x';
+export interface PublishInput {id:string;platform:SocialPlatform;content:Record<string,unknown>;}
+export interface PublishReceipt {externalPostId:string;url:string;}
+export interface SocialPlatformAdapter {
+  publish(input:PublishInput):Promise<PublishReceipt>;
+  verify(url:string):Promise<boolean>;
+}
+export type SocialAdapters=Partial<Record<SocialPlatform,SocialPlatformAdapter>>;
+const PLATFORMS=new Set<SocialPlatform>(['youtube','tiktok','instagram','facebook','x']);
+const hash=(token:string)=>createHash('sha256').update(token).digest('hex');
+const retryDelay=(attempt:number)=>Math.min(6*60*60_000,1000*30*2**Math.max(0,attempt-1));
+
+function confirmationBase(){
+  const raw=(process.env.NEXORA_PUBLIC_URL||'').trim();
+  if(!raw)throw new Error('NEXORA_PUBLIC_URL_REQUIRED_FOR_MANUAL_CONFIRMATION');
+  const url=new URL(raw);
+  if(url.protocol!=='https:')throw new Error('NEXORA_PUBLIC_URL_MUST_USE_HTTPS');
+  return url.origin;
+}
+
+export async function queueSocialPost(pool:PgPool,input:{
+  tenantId:string;publicationId?:string|null;platform:SocialPlatform;
+  idempotencyKey:string;content:Record<string,unknown>;
+}){
+  if(!PLATFORMS.has(input.platform))throw new Error('UNSUPPORTED_SOCIAL_PLATFORM');
+  const token=randomBytes(32).toString('base64url');
+  const result=await withTenant(pool,{tenantId:input.tenantId},async client=>{
+    const inserted=await client.query(
+      `INSERT INTO social_posts(tenant_id,publication_id,platform,idempotency_key,content,status,confirmation_token_hash)
+       VALUES($1,$2,$3,$4,$5::jsonb,'pending',$6)
+       ON CONFLICT(tenant_id,idempotency_key) DO NOTHING
+       RETURNING id,status`,
+      [input.tenantId,input.publicationId||null,input.platform,input.idempotencyKey,JSON.stringify(input.content),hash(token)]
+    );
+    if(inserted.rowCount===0){
+      const existing=await client.query<{id:string;status:string}>(
+        'SELECT id,status FROM social_posts WHERE tenant_id=$1 AND idempotency_key=$2',
+        [input.tenantId,input.idempotencyKey]
+      );
+      return {id:existing.rows[0].id,status:existing.rows[0].status,created:false};
+    }
+    return {id:inserted.rows[0].id,status:inserted.rows[0].status,created:true};
+  });
+  return {
+    ...result,
+    confirmationUrl:result.created?`${confirmationBase()}/api/social/confirm/${result.id}?token=${token}`:null
+  };
+}
+
+export async function confirmSocialPost(pool:PgPool,input:{
+  tenantId:string;postId:string;token:string;
+}){
+  const digest=hash(input.token);
+  return withTenant(pool,{tenantId:input.tenantId},async client=>{
+    const r=await client.query(
+      `UPDATE social_posts SET status='approved',confirmation_token_hash=NULL,updated_at=now()
+       WHERE tenant_id=$1 AND id=$2 AND status='pending' AND confirmation_token_hash=$3
+       RETURNING id,platform,status`,
+      [input.tenantId,input.postId,digest]
+    );
+    if(r.rowCount!==1)throw new Error('INVALID_OR_EXPIRED_CONFIRMATION');
+    return r.rows[0];
+  });
+}
+
+export async function publishOneSocialPost(
+  pool:PgPool,tenantId:string,adapters:SocialAdapters
+){
+  const post=await withTenant(pool,{tenantId},async client=>{
+    const r=await client.query(
+      `SELECT id,platform,content,attempts FROM social_posts
+       WHERE tenant_id=$1 AND status='approved' AND available_at<=now()
+       ORDER BY created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED`,
+      [tenantId]
+    );
+    const row=r.rows[0];
+    if(!row)return null;
+    const u=await client.query(
+      "UPDATE social_posts SET status='publishing',attempts=attempts+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 AND status='approved'",
+      [tenantId,row.id]
+    );
+    return u.rowCount===1?{...row,attempts:Number(row.attempts)+1}:null;
+  });
+  if(!post)return {status:'idle' as const};
+  const adapter=adapters[post.platform as SocialPlatform];
+  try{
+    if(!adapter)throw new Error(`PLATFORM_CREDENTIALS_OR_ADAPTER_REQUIRED:${post.platform}`);
+    const receipt=await adapter.publish({
+      id:post.id,platform:post.platform as SocialPlatform,content:post.content
+    });
+    const url=new URL(receipt.url);
+    if(url.protocol!=='https:'||!(await adapter.verify(receipt.url)))
+      throw new Error('PUBLISHED_URL_VERIFICATION_FAILED');
+    await withTenant(pool,{tenantId},async client=>{
+      const r=await client.query(
+        "UPDATE social_posts SET status='published',external_post_id=$1,published_url=$2,last_error=NULL,updated_at=now() WHERE tenant_id=$3 AND id=$4 AND status='publishing'",
+        [receipt.externalPostId,receipt.url,tenantId,post.id]
+      );
+      if(r.rowCount!==1)throw new Error('SOCIAL_POST_STATE_CHANGED');
+    });
+    return {status:'published' as const,id:post.id,url:receipt.url};
+  }catch(error){
+    const message=(error instanceof Error?error.message:String(error)).slice(0,1000);
+    const terminal=post.attempts>=5;
+    await withTenant(pool,{tenantId},async client=>{
+      await client.query(
+        "UPDATE social_posts SET status=$1,available_at=CASE WHEN $1='approved' THEN now()+($2*interval '1 millisecond') ELSE now() END,last_error=$3,updated_at=now() WHERE tenant_id=$4 AND id=$5 AND status='publishing'",
+        [terminal?'failed':'approved',retryDelay(post.attempts),message,tenantId,post.id]
+      );
+    });
+    return {status:terminal?'failed' as const:'retry_scheduled' as const,id:post.id,error:message};
+  }
+}
+
+/** Safe default: no provider is called until an explicit OAuth/API adapter is installed. */
+export function blockedSocialAdapters():SocialAdapters{
+  const blocked=async()=>{throw new Error('PLATFORM_OAUTH_OR_API_CREDENTIALS_NOT_CONFIGURED');};
+  return Object.fromEntries([...PLATFORMS].map(platform=>[platform,{
+    publish:blocked,
+    verify:async()=>false
+  }])) as SocialAdapters;
+}
