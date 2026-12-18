@@ -61,6 +61,10 @@ ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_tenant_fk FOREIGN KEY(tenant_id
 ALTER TABLE provider_usage ADD CONSTRAINT provider_usage_tenant_fk FOREIGN KEY(tenant_id) REFERENCES tenants(id);
 ALTER TABLE worker_leases ADD CONSTRAINT worker_leases_tenant_fk FOREIGN KEY(tenant_id) REFERENCES tenants(id);
 
+ALTER TABLE tasks ADD CONSTRAINT tasks_tenant_id_uq UNIQUE(tenant_id,id);
+ALTER TABLE agents ADD CONSTRAINT agents_tenant_id_uq UNIQUE(tenant_id,id);
+ALTER TABLE tool_registry ADD CONSTRAINT tool_registry_tenant_id_uq UNIQUE(tenant_id,id);
+
 ALTER TABLE dead_letter_queue ADD COLUMN IF NOT EXISTS tenant_id uuid;
 UPDATE dead_letter_queue d
 SET tenant_id=t.tenant_id
@@ -81,9 +85,6 @@ DROP INDEX IF EXISTS agents_provider_name_uidx;
 ALTER TABLE agents ADD CONSTRAINT agents_tenant_provider_name_uq UNIQUE(tenant_id,provider,name);
 ALTER TABLE tool_registry DROP CONSTRAINT IF EXISTS tool_registry_name_key;
 ALTER TABLE tool_registry ADD CONSTRAINT tool_registry_tenant_name_uq UNIQUE(tenant_id,name);
-ALTER TABLE tasks ADD CONSTRAINT tasks_tenant_id_uq UNIQUE(tenant_id,id);
-ALTER TABLE agents ADD CONSTRAINT agents_tenant_id_uq UNIQUE(tenant_id,id);
-ALTER TABLE tool_registry ADD CONSTRAINT tool_registry_tenant_id_uq UNIQUE(tenant_id,id);
 
 -- Replace the old agent-only FK with a tenant-aware reference.
 ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_assigned_agent_id_fkey;
