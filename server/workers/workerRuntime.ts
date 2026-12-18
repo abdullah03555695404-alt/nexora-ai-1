@@ -80,7 +80,7 @@ export async function startFairTenantWorker(
   const workerId=options.workerId.trim();
   if(!workerId||workerId.length>128)throw new Error('Worker id must be 1..128 characters.');
   const controller=new AbortController();
-  const tenantIds=await listTenantIdsForWorker(pool);
+  let tenantIds=await listTenantIdsForWorker(pool);
   for(const tenantId of tenantIds){
     await withTenant(pool,{tenantId},async client=>{
       await client.query(
@@ -93,12 +93,15 @@ export async function startFairTenantWorker(
     });
   }
   const heartbeat=setInterval(()=>{
-    for(const tenantId of tenantIds){
-      void withTenant(pool,{tenantId},client=>client.query(
+    void (async()=>{
+      tenantIds=await listTenantIdsForWorker(pool);
+      for(const tenantId of tenantIds){
+        await withTenant(pool,{tenantId},client=>client.query(
         "UPDATE worker_leases SET heartbeat_at=now(),lease_until=now()+interval '2 minutes',state='running' WHERE tenant_id=$1 AND worker_id=$2",
         [tenantId,workerId]
-      )).catch(()=>process.stderr.write('[tenant-worker] heartbeat failed\\n'));
-    }
+        ));
+      }
+    })().catch(()=>process.stderr.write('[tenant-worker] heartbeat failed\\n'));
   },30000);
   const running=runFairWorker(pool,handlers,options,controller.signal).finally(async()=>{
     clearInterval(heartbeat);
