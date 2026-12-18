@@ -1,0 +1,59 @@
+name: NEXORA Repair CI
+on:
+  pull_request:
+    branches: [repair/nexora-full-repair-20261217]
+  push:
+    branches: [repair/nexora-full-repair-20261217]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: nexora
+          POSTGRES_PASSWORD: nexora_test
+          POSTGRES_DB: nexora_test_temp
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nexora -d nexora_test_temp"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://nexora:nexora_test@localhost:5432/nexora_test_temp
+      TEST_DATABASE_URL: postgresql://nexora:nexora_test@localhost:5432/nexora_test_temp
+      PG_SSL: "false"
+      TEST_PG_SSL: "false"
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Regenerate lockfile for PR fallback
+        run: npm install --package-lock-only --ignore-scripts
+      - name: Install exactly from generated lockfile
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Build
+        run: npm run build
+      - name: Apply PostgreSQL migrations
+        run: npx tsx server/db/postgres/migrate.ts
+      - name: Integration and unit tests
+        run: npm test
+      - name: Require committed lockfile
+        run: |
+          if ! git diff --quiet -- package-lock.json; then
+            echo "::error::package-lock.json is stale. Run npm install --package-lock-only && npm ci locally and commit package-lock.json."
+            exit 1
+          fi
