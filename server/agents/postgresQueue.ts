@@ -8,3 +8,26 @@ export async function claim(pool:PgPool,workerId:string,leaseSeconds=90):Promise
 export async function checkpoint(pool:PgPool,taskId:string,workerId:string,data:Record<string,unknown>){const r=await pool.query("UPDATE tasks SET checkpoint=$1::jsonb,updated_at=now() WHERE id=$2 AND lease_owner=$3 AND state IN ('leased','running')",[JSON.stringify(data),taskId,workerId]);if(r.rowCount!==1)throw new Error('LEASE_LOST');}
 export async function complete(pool:PgPool,taskId:string,workerId:string,result:Record<string,unknown>){const c=await pool.connect();try{await c.query('BEGIN');const r=await c.query("UPDATE tasks SET state='succeeded',result=$1::jsonb,lease_owner=NULL,lease_until=NULL,updated_at=now() WHERE id=$2 AND lease_owner=$3 AND state IN ('leased','running')",[JSON.stringify(result),taskId,workerId]);if(r.rowCount!==1)throw new Error('LEASE_LOST');await c.query("INSERT INTO audit_logs(actor,event,entity_type,entity_id,details) VALUES($1,'task.succeeded','task',$2,'{}'::jsonb)",[workerId,taskId]);await c.query('COMMIT');}catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}}
 export async function fail(pool:PgPool,task:{id:string;attempt:number;max_attempts:number},workerId:string,error:string){const c=await pool.connect();try{await c.query('BEGIN');const terminal=task.attempt>=task.max_attempts;const delay=backoffMs(task.attempt);const updated=await c.query("UPDATE tasks SET state=$1,available_at=CASE WHEN $1='retry_wait' THEN now()+($2 * interval '1 millisecond') ELSE now() END,last_error=$3,lease_owner=NULL,lease_until=NULL,updated_at=now() WHERE id=$4 AND lease_owner=$5 AND state IN ('leased','running')",[terminal?'dead_letter':'retry_wait',delay,error.slice(0,2000),task.id,workerId]);if(updated.rowCount!==1)throw new Error('LEASE_LOST');if(terminal)await c.query("INSERT INTO dead_letter_queue(task_id,attempts,error,failed_at) VALUES($1,$2,$3,now()) ON CONFLICT(task_id) DO UPDATE SET attempts=EXCLUDED.attempts,error=EXCLUDED.error,failed_at=now()",[task.id,task.attempt,error.slice(0,2000)]);await c.query("INSERT INTO audit_logs(actor,event,entity_type,entity_id,details) VALUES($1,$2,'task',$3,$4::jsonb)",[workerId,terminal?'task.dead_letter':'task.retry_scheduled',task.id,JSON.stringify({delayMs:delay,error:error.slice(0,300)})]);await c.query('COMMIT');}catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}}
+
+export async function extendLease(pool:PgPool,taskId:string,workerId:string,leaseSeconds=90){
+  const r=await pool.query("UPDATE tasks SET lease_until=now()+($1 * interval '1 second'),updated_at=now() WHERE id=$2 AND lease_owner=$3 AND state IN ('leased','running') AND lease_until>now()",[leaseSeconds,taskId,workerId]);
+  if(r.rowCount!==1)throw new Error('LEASE_LOST');
+}
+export async function recoverExpiredLeases(pool:PgPool,limit=100){
+  const c=await pool.connect();
+  try{
+    await c.query('BEGIN');
+    const q=await c.query<{id:string;attempt:number;max_attempts:number;last_error:string|null}>(
+      "WITH expired AS (SELECT id,attempt,max_attempts,last_error FROM tasks WHERE state IN ('leased','running') AND lease_until<=now() ORDER BY lease_until ASC LIMIT $1 FOR UPDATE SKIP LOCKED), moved AS (UPDATE tasks t SET state=CASE WHEN e.attempt>=e.max_attempts THEN 'dead_letter' ELSE 'retry_wait' END,available_at=CASE WHEN e.attempt>=e.max_attempts THEN now() ELSE now()+((LEAST(3600,POWER(2,GREATEST(0,e.attempt-1)))::int) * interval '1 second') END,lease_owner=NULL,lease_until=NULL,last_error=COALESCE(e.last_error,'Worker lease expired.'),updated_at=now() FROM expired e WHERE t.id=e.id RETURNING t.id,t.attempt,t.max_attempts,t.last_error,t.state) SELECT * FROM moved",
+      [Math.max(1,Math.min(1000,limit))]
+    );
+    for(const t of q.rows){
+      if(t.state==='dead_letter'){
+        await c.query("INSERT INTO dead_letter_queue(task_id,attempts,error,failed_at) VALUES($1,$2,$3,now()) ON CONFLICT(task_id) DO UPDATE SET attempts=EXCLUDED.attempts,error=EXCLUDED.error,failed_at=now()",[t.id,t.attempt,t.last_error||'Worker lease expired.']);
+      }
+      await c.query("INSERT INTO audit_logs(actor,event,entity_type,entity_id,details) VALUES('system:queue-reaper',$1,'task',$2,$3::jsonb)",[t.state==='dead_letter'?'task.lease_expired_dead_letter':'task.lease_expired_retry',t.id,JSON.stringify({attempt:t.attempt,maxAttempts:t.max_attempts})]);
+    }
+    await c.query('COMMIT');
+    return {recovered:q.rows.length,deadLettered:q.rows.filter(x=>x.state==='dead_letter').length};
+  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
+}
