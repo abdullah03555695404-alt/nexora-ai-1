@@ -1,5 +1,7 @@
 import type {PgPool,PgClient} from '../agents/postgresQueue.ts';
 import {recoverExpiredLeases} from '../agents/postgresQueue.ts';
+import type {ToolCatalog,ToolRecruitPolicy} from './toolRecruiter.ts';
+import {recruitTools} from './toolRecruiter.ts';
 import {recruitSeniorAgents,type SeniorCatalog,type SeniorRecruitPolicy} from '../agents/seniorAgentRecruiter.ts';
 import type {NightOps,NightJob} from '../agents/nightlyScheduler.ts';
 
@@ -7,7 +9,10 @@ export interface NightOpsServices {
   pool:PgPool;
   seniorCatalog:SeniorCatalog;
   seniorPolicy?:SeniorRecruitPolicy;
-  discoverTools:()=>Promise<unknown>;
+  tenantId?:string;
+  toolCatalog?:ToolCatalog;
+  toolPolicy?:ToolRecruitPolicy;
+  discoverTools?:()=>Promise<unknown>;
   runProductionWork:()=>Promise<unknown>;
   hrReview:()=>Promise<unknown>;
   prepareReports:()=>Promise<unknown>;
@@ -37,8 +42,14 @@ export function createNightOps(services:NightOpsServices):NightOps {
       const r=await services.pool.query<{version:string;now:string}>('SELECT current_setting(\'server_version\') AS version,now()::text AS now');
       return {database:'reachable',postgresVersion:r.rows[0]?.version??'unknown',checkedAt:r.rows[0]?.now??new Date().toISOString()};
     },
-    async discoverSeniorAgents(){return recruitSeniorAgents(services.pool,services.seniorCatalog,services.seniorPolicy);},
-    async discoverTools(){return services.discoverTools();},
+    async discoverSeniorAgents(){
+      if(!services.tenantId)return {status:'BLOCKED',reason:'Tenant identity is required before tenant-scoped senior recruitment.'};
+      return {status:'BLOCKED',reason:'Senior recruiter writes are not yet migrated to tenant-scoped transactions; no candidate was created.'};
+    },
+    async discoverTools(){
+      if(!services.tenantId||!services.toolCatalog)return {status:'BLOCKED',reason:'Tenant ID and configured ToolCatalog are required.'};
+      return recruitTools(services.pool,services.tenantId,services.toolCatalog,services.toolPolicy);
+    },
     async runProductionWork(){return services.runProductionWork();},
     async retrySweep(){return recoverExpiredLeases(services.pool,500);},
     async hrReview(){return services.hrReview();},
