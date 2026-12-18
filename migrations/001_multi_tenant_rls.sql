@@ -19,6 +19,15 @@ INSERT INTO tenants(slug,name)
 VALUES ('legacy-default','Legacy / default tenant')
 ON CONFLICT(slug) DO NOTHING;
 
+-- Control-plane ownership mapping; only the authenticated server may query this table.
+CREATE TABLE IF NOT EXISTS tenant_memberships (
+  user_id text PRIMARY KEY,
+  tenant_id uuid NOT NULL REFERENCES tenants(id),
+  role text NOT NULL DEFAULT 'owner' CHECK(role IN ('owner','admin','member','viewer')),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tenant_memberships_tenant_idx ON tenant_memberships(tenant_id,user_id);
+
 -- Existing tenant-owned records are preserved and assigned to legacy-default.
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS tenant_id uuid;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS tenant_id uuid;
@@ -165,6 +174,32 @@ CREATE INDEX IF NOT EXISTS media_jobs_tenant_queue_idx ON media_jobs(tenant_id,s
 CREATE INDEX IF NOT EXISTS social_posts_tenant_queue_idx ON social_posts(tenant_id,status,available_at);
 CREATE INDEX IF NOT EXISTS spend_ledger_tenant_time_idx ON spend_ledger(tenant_id,recorded_at DESC);
 
+CREATE TABLE IF NOT EXISTS provider_circuit_breakers (
+  tenant_id uuid NOT NULL REFERENCES tenants(id),
+  provider text NOT NULL,
+  state text NOT NULL DEFAULT 'closed' CHECK(state IN ('closed','open','half_open')),
+  failure_count integer NOT NULL DEFAULT 0,
+  opened_until timestamptz,
+  last_error text,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(tenant_id,provider)
+);
+CREATE TABLE IF NOT EXISTS budget_reservations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES tenants(id),
+  task_id uuid,
+  idempotency_key text NOT NULL,
+  reserved_cost_micros bigint NOT NULL DEFAULT 0 CHECK(reserved_cost_micros>=0),
+  reserved_tokens bigint NOT NULL DEFAULT 0 CHECK(reserved_tokens>=0),
+  state text NOT NULL DEFAULT 'reserved' CHECK(state IN ('reserved','settled','released')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(tenant_id,idempotency_key),
+  FOREIGN KEY(tenant_id,task_id) REFERENCES tasks(tenant_id,id)
+);
+ALTER TABLE spend_ledger ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'settled'
+  CHECK(status IN ('reserved','settled','released'));
+
 -- RLS. Application role must not be a superuser or BYPASSRLS role.
 DO $$
 DECLARE t text;
@@ -172,7 +207,7 @@ BEGIN
   FOREACH t IN ARRAY ARRAY[
     'agents','tasks','tool_registry','daily_reports','audit_logs',
     'provider_usage','worker_leases','dead_letter_queue','publications','media_jobs',
-    'social_posts','spend_ledger'
+    'social_posts','spend_ledger','provider_circuit_breakers','budget_reservations'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',t);
