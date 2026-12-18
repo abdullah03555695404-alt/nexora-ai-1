@@ -37,7 +37,7 @@ export async function queueSocialPost(pool:PgPool,input:{
   const base=confirmationBase();
   const token=randomBytes(32).toString('base64url');
   const result=await withTenant(pool,{tenantId:input.tenantId},async client=>{
-    const inserted=await client.query(
+    const inserted=await client.query<{id:string;status:string}>(
       `INSERT INTO social_posts(tenant_id,publication_id,platform,idempotency_key,content,status,confirmation_token_hash)
        VALUES($1,$2,$3,$4,$5::jsonb,'pending',$6)
        ON CONFLICT(tenant_id,idempotency_key) DO NOTHING
