@@ -218,3 +218,26 @@ export function createFairTenantScheduler(pool:PgPool,workerId:string){
     return null;
   };
 }
+
+export async function checkpointTenantTask(
+  pool:PgPool,tenantId:string,taskId:string,workerId:string,data:Record<string,unknown>
+){
+  return withTenant(pool,{tenantId},async client=>{
+    const r=await client.query(
+      "UPDATE tasks SET checkpoint=$1::jsonb,updated_at=now() WHERE tenant_id=$2 AND id=$3 AND lease_owner=$4 AND state IN ('leased','running') AND lease_until>now()",
+      [JSON.stringify(data),tenantId,taskId,workerId]
+    );
+    if(r.rowCount!==1)throw new Error('LEASE_LOST');
+  });
+}
+export async function extendTenantLease(
+  pool:PgPool,tenantId:string,taskId:string,workerId:string,leaseSeconds=90
+){
+  return withTenant(pool,{tenantId},async client=>{
+    const r=await client.query(
+      "UPDATE tasks SET lease_until=now()+($1*interval '1 second'),updated_at=now() WHERE tenant_id=$2 AND id=$3 AND lease_owner=$4 AND state IN ('leased','running') AND lease_until>now()",
+      [Math.max(15,Math.min(600,leaseSeconds)),tenantId,taskId,workerId]
+    );
+    if(r.rowCount!==1)throw new Error('LEASE_LOST');
+  });
+}
