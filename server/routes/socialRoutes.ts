@@ -4,7 +4,7 @@ import {requireAuth,type AuthedRequest} from '../middleware/auth.ts';
 import {getPostgresPool} from '../db/postgres/pool.ts';
 import {resolveTenantIdForOwner} from '../db/postgres/tenantIdentity.ts';
 import {validateTenantId} from '../db/postgres/tenant.ts';
-import {confirmSocialPost,queueSocialPost,type SocialPlatform} from './socialPosting.ts';
+import {confirmSocialPost,queueSocialPost,type SocialPlatform} from '../social/socialPosting.ts';
 
 export const socialRoutes=Router();
 const platforms=new Set<SocialPlatform>(['youtube','tiktok','instagram','facebook','x']);
