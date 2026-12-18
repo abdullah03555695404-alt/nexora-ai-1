@@ -97,7 +97,10 @@ export async function startFairTenantWorker(
       tenantIds=await listTenantIdsForWorker(pool);
       for(const tenantId of tenantIds){
         await withTenant(pool,{tenantId},client=>client.query(
-        "UPDATE worker_leases SET heartbeat_at=now(),lease_until=now()+interval '2 minutes',state='running' WHERE tenant_id=$1 AND worker_id=$2",
+        `INSERT INTO worker_leases(tenant_id,worker_id,state,heartbeat_at,lease_until,metadata)
+         VALUES($1,$2,'running',now(),now()+interval '2 minutes','{}'::jsonb)
+         ON CONFLICT(tenant_id,worker_id) DO UPDATE SET
+           heartbeat_at=now(),lease_until=now()+interval '2 minutes',state='running'`,
         [tenantId,workerId]
         ));
       }
