@@ -214,6 +214,22 @@ CREATE INDEX IF NOT EXISTS media_jobs_tenant_queue_idx ON media_jobs(tenant_id,s
 CREATE INDEX IF NOT EXISTS social_posts_tenant_queue_idx ON social_posts(tenant_id,status,available_at);
 CREATE INDEX IF NOT EXISTS spend_ledger_tenant_time_idx ON spend_ledger(tenant_id,recorded_at DESC);
 
+CREATE TABLE IF NOT EXISTS a2a_inbox (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES tenants(id),
+  message_id text NOT NULL,
+  sender text NOT NULL,
+  recipient text NOT NULL,
+  task_id uuid,
+  message_type text NOT NULL,
+  payload jsonb NOT NULL,
+  signature text NOT NULL,
+  status text NOT NULL DEFAULT 'received' CHECK(status IN ('received','processed','rejected')),
+  received_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(tenant_id,message_id),
+  FOREIGN KEY(tenant_id,task_id) REFERENCES tasks(tenant_id,id)
+);
+
 CREATE TABLE IF NOT EXISTS provider_circuit_breakers (
   tenant_id uuid NOT NULL REFERENCES tenants(id),
   provider text NOT NULL,
@@ -247,7 +263,7 @@ DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY[
     'agents','tasks','tool_registry','daily_reports','audit_logs',
-    'provider_usage','worker_leases','dead_letter_queue','publications','builder_projects','media_jobs',
+    'provider_usage','worker_leases','dead_letter_queue','publications','builder_projects','media_jobs','a2a_inbox',
     'social_posts','spend_ledger','provider_circuit_breakers','budget_reservations'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',t);
