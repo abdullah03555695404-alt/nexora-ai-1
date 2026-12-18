@@ -10,7 +10,7 @@ export function buildProjectScaffold(input:{name:string;slug:string;kind:Builder
   const pkg={
     name:slug,private:true,type:'module',
     scripts:{dev:'vite',build:'vite build',test:'node --test tests/*.test.mjs'},
-    dependencies:{react:'^19.0.1','react-dom':'^19.0.1'},
+    dependencies:{react:'^19.0.1','react-dom':'^19.0.1',express:'^4.21.2'},
     devDependencies:{vite:'^8.3.0',typescript:'^5.9.3'}
   };
   const safeTitle=title.replace(/[<>&"]/g,'');
@@ -22,7 +22,7 @@ export function buildProjectScaffold(input:{name:string;slug:string;kind:Builder
     'server/index.ts':"import express from 'express';const app=express();app.disable('x-powered-by');app.get('/api/health',(_req,res)=>res.json({status:'ok'}));export default app;",
     'api/index.ts':"export {default} from '../server/index.ts';",
     'migrations/001_schema.sql':"CREATE TABLE tenant_records(id uuid PRIMARY KEY,tenant_id uuid NOT NULL REFERENCES tenants(id),payload jsonb NOT NULL DEFAULT '{}'::jsonb,created_at timestamptz NOT NULL DEFAULT now());ALTER TABLE tenant_records ENABLE ROW LEVEL SECURITY;ALTER TABLE tenant_records FORCE ROW LEVEL SECURITY;CREATE POLICY tenant_records_isolation ON tenant_records USING(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid) WITH CHECK(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);",
-    'tests/smoke.test.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import{readFile}from'node:fs/promises';test('generated project has entry points',async()=>{assert.match(await readFile('index.html','utf8'),/root/);assert.match(await readFile('server/index.ts','utf8'),/api\\\\/health/);});",
+    'tests/smoke.test.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import{readFile}from'node:fs/promises';test('generated project has entry points',async()=>{assert.match(await readFile('index.html','utf8'),/root/);assert.ok((await readFile('server/index.ts','utf8')).includes('/api/health'));});",
     'vercel.json':JSON.stringify({buildCommand:'npm run build',outputDirectory:'dist',rewrites:[{source:'/api/(.*)',destination:'/api/index.ts'}]},null,2),
     'README.md':'# '+safeTitle+'\n\nGenerated NEXORA AI '+input.kind+' scaffold. Review dependencies, environment variables, tenant auth and tests before deployment. Deployment is not automatic.\n'
   };
@@ -47,8 +47,8 @@ export async function saveBuilderProject(pool:PgPool,input:{
   if(!smoke.passed)throw new Error('GENERATED_SCAFFOLD_SMOKE_FAILED');
   return withTenant(pool,{tenantId:input.tenantId},async client=>{
     const result=await client.query(
-      'INSERT INTO builder_projects(tenant_id,name,slug,kind,files,deployment_manifest,status) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,\\'tested\\') RETURNING id,name,slug,kind,status,created_at',
-      [input.tenantId,input.name,input.slug,input.kind,JSON.stringify(files),JSON.stringify(JSON.parse(files['vercel.json']))]
+      'INSERT INTO builder_projects(tenant_id,name,slug,kind,files,deployment_manifest,status) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7) RETURNING id,name,slug,kind,status,created_at',
+      [input.tenantId,input.name,input.slug,input.kind,JSON.stringify(files),JSON.stringify(JSON.parse(files['vercel.json'])),'tested']
     );
     return {project:result.rows[0],smoke};
   });
