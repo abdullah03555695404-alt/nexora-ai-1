@@ -42,7 +42,9 @@ jobs:
       - name: Regenerate lockfile for PR fallback
         run: npm install --package-lock-only --ignore-scripts
       - name: Explain lockfile PR fallback
-        run: echo "A generated package-lock.json artifact will be uploaded; commit it with git add package-lock.json && git commit -m 'chore: sync npm lockfile'."
+        run: |
+          echo "A generated package-lock.json artifact will be uploaded."
+          echo 'Commit it with: git add package-lock.json && git commit -m "chore: sync npm lockfile".'
       - name: Install exactly from generated lockfile
         run: npm ci
       - name: Lint
