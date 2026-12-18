@@ -20,6 +20,7 @@ import { healthRoutes } from './server/routes/healthRoutes.ts';
 import { socialRoutes } from './server/routes/socialRoutes.ts';
 import { publicationRoutes } from './server/routes/publicationRoutes.ts';
 import { projectBuilderRoutes } from './server/routes/projectBuilderRoutes.ts';
+import { tenantRoutes } from './server/routes/tenantRoutes.ts';
 
 async function startServer() {
   const app = express();
@@ -50,6 +51,7 @@ async function startServer() {
   app.use('/api', socialRoutes);
   app.use('/api', publicationRoutes);
   app.use('/api', projectBuilderRoutes);
+  app.use('/api', tenantRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api', aiRoutes);
   app.use('/api', unifiedChatRoutes);
