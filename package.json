@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test server/tests/*.test.ts"
+    "test": "tsx --test server/tests/*.test.ts",
+    "worker": "tsx server/workers/main.ts"
   },
   "dependencies": {
     "@ffmpeg/core": "^0.12.10",
