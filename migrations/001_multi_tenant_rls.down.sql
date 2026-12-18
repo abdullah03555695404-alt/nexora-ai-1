@@ -49,6 +49,11 @@ ALTER TABLE daily_reports DROP CONSTRAINT IF EXISTS daily_reports_tenant_fk;
 ALTER TABLE daily_reports DROP CONSTRAINT IF EXISTS daily_reports_tenant_report_uq;
 ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_tenant_fk;
 ALTER TABLE provider_usage DROP CONSTRAINT IF EXISTS provider_usage_tenant_fk;
+ALTER TABLE provider_usage DROP COLUMN IF EXISTS latency_ms;
+ALTER TABLE provider_usage DROP COLUMN IF EXISTS trace_id;
+ALTER TABLE provider_usage DROP COLUMN IF EXISTS outcome;
+ALTER TABLE hr_daily_discovery DROP COLUMN IF EXISTS senior_candidates;
+ALTER TABLE hr_daily_discovery DROP COLUMN IF EXISTS tool_candidates;
 ALTER TABLE worker_leases DROP CONSTRAINT IF EXISTS worker_leases_tenant_fk;
 
 ALTER TABLE worker_leases DROP CONSTRAINT IF EXISTS worker_leases_pkey;
