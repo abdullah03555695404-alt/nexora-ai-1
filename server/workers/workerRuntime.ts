@@ -5,7 +5,7 @@ import {processOneTask,type TaskHandlers} from './queueWorker.ts';
 
 export interface WorkerRuntimeOptions {
   workerId:string;
-  pollMs?:number;
+  pollMs?:number;\n  concurrency?:number;
   leaseSeconds?:number;
   heartbeatMs?:number;
   idleBackoffMaxMs?:number;
@@ -16,7 +16,7 @@ export async function runWorker(pool:PgPool,handlers:TaskHandlers,options:Worker
   const pollMs=options.pollMs??3000;
   const idleMax=options.idleBackoffMaxMs??15000;
   const reapEvery=Math.max(1,options.reapEveryLoops??10);
-  let loops=0,idleMs=pollMs;
+  let loops=0,idleMs=pollMs;\n  const concurrency=Math.max(1,Math.min(16,options.concurrency??1));
   while(!signal.aborted){
     try{
       if(++loops%reapEvery===0)await recoverExpiredLeases(pool,100);
