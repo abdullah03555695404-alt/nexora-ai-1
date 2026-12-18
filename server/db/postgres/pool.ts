@@ -59,7 +59,7 @@ export async function getNativePostgresPool():Promise<NativePool>{
 }
 export async function closePostgresPool():Promise<void>{
   if(shutdownPromise) return shutdownPromise;
-  shutdownPromise=(async()=>{const p=nativePool;nativePool=null;adapter=null;if(p)await p.end();})();
+  shutdownPromise=(async()=>{const p=nativePool;nativePool=null;adapter=null;if(p)await p.end();})().finally(()=>{shutdownPromise=null;});
   return shutdownPromise;
 }
 export function installPostgresShutdownHandlers():void {
