@@ -15,6 +15,23 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: nexora
+          POSTGRES_PASSWORD: nexora_test
+          POSTGRES_DB: nexora_test_temp
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nexora -d nexora_test_temp"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://nexora:nexora_test@localhost:5432/nexora_test_temp
+      PG_SSL: "false"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,6 +56,9 @@ jobs:
       - name: Unit and security tests
         run: npm test
 
+      - name: Apply PostgreSQL migrations for backend smoke
+        run: npx tsx server/db/postgres/migrate.ts
+
       - name: Install headless browser for mobile smoke test
         run: |
           npm install --no-save --package-lock=false playwright
@@ -56,7 +76,7 @@ jobs:
           trap cleanup EXIT
           ready=0
           for attempt in $(seq 1 30); do
-            if curl --silent --show-error --fail http://127.0.0.1:4173/api/platform/status >/tmp/nexora-status.json; then
+            if curl --silent --show-error --fail http://127.0.0.1:4173/api/health >/tmp/nexora-status.json; then
               ready=1
               break
             fi
