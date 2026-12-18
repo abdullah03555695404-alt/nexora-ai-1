@@ -39,7 +39,7 @@ export function validateA2AMessage(value:unknown):A2AMessage{
   if(x.protocol!=='nexora-a2a/1'||typeof x.messageId!=='string'||!ID.test(x.messageId)||
      typeof x.tenantId!=='string'||!UUID.test(x.tenantId)||
      typeof x.from!=='string'||!ID.test(x.from)||typeof x.to!=='string'||!ID.test(x.to)||
-     typeof x.taskId!=='string'||!ID.test(x.taskId)||
+     typeof x.taskId!=='string'||!UUID.test(x.taskId)||
      typeof x.createdAt!=='string'||!Number.isFinite(Date.parse(x.createdAt))||
      typeof x.type!=='string'||!['task.request','task.accepted','task.progress','task.completed','task.failed','agent.heartbeat'].includes(x.type)||
      !x.payload||typeof x.payload!=='object'||Array.isArray(x.payload)){
