@@ -9,10 +9,12 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
     process.env.PG_SSL=process.env.TEST_PG_SSL||'false';
     const [{getPostgresPool,closePostgresPool},{runPostgresMigrations},
       {provisionTenantForOwner},{withTenant},
-      {claimTenantTask,recoverTenantLeases,reserveTenantBudget}]=await Promise.all([
+      {claimTenantTask,recoverTenantLeases,reserveTenantBudget},
+      {queueSocialPost,confirmSocialPost,publishOneSocialPost,blockedSocialAdapters}]=await Promise.all([
       import('../db/postgres/pool.ts'),import('../db/postgres/migrate.ts'),
       import('../db/postgres/tenantIdentity.ts'),import('../db/postgres/tenant.ts'),
-      import('../agents/tenantQueue.ts')
+      import('../agents/tenantQueue.ts'),
+      import('../social/socialPosting.ts')
     ]);
     const pool=await getPostgresPool();
     const suffix=randomUUID().slice(0,8);
@@ -20,6 +22,7 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
     const tenantA=await provisionTenantForOwner(pool,{userId:ownerA,name:'Tenant A',slug:'test-a-'+suffix});
     const tenantB=await provisionTenantForOwner(pool,{userId:ownerB,name:'Tenant B',slug:'test-b-'+suffix});
     const taskId=randomUUID(),rollbackId=randomUUID(),claimId=randomUUID();
+    process.env.NEXORA_PUBLIC_URL='https://nexora.example';
     try{
       const migration=await runPostgresMigrations();
       assert.ok(migration.skipped.includes('001_initial_schema'));
@@ -101,8 +104,29 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
         tenantId:tenantA,idempotencyKey:'over-budget-'+suffix,
         estimatedCostMicros:1,estimatedTokens:0
       }),/TENANT_DAILY_SPEND_BUDGET_EXCEEDED/);
+
+      const post=await queueSocialPost(pool,{
+        tenantId:tenantA,platform:'youtube',idempotencyKey:'social-'+suffix,
+        content:{title:'Integration test only',description:'Never sent to a platform.'}
+      });
+      const duplicatePost=await queueSocialPost(pool,{
+        tenantId:tenantA,platform:'youtube',idempotencyKey:'social-'+suffix,
+        content:{title:'duplicate'}
+      });
+      assert.equal(post.id,duplicatePost.id);
+      assert.equal(duplicatePost.created,false);
+      assert.ok(post.confirmationUrl);
+      const confirmationToken=new URL(post.confirmationUrl!).searchParams.get('token')!;
+      await confirmSocialPost(pool,{tenantId:tenantA,postId:post.id,token:confirmationToken});
+      const blockedPublish=await publishOneSocialPost(pool,tenantA,blockedSocialAdapters());
+      assert.equal(blockedPublish.status,'retry_scheduled','missing OAuth adapter must never publish');
+      const postState=await withTenant(pool,{tenantId:tenantA},client=>
+        client.query<{status:string}>('SELECT status FROM social_posts WHERE tenant_id=$1 AND id=$2',[tenantA,post.id])
+      );
+      assert.equal(postState.rows[0].status,'approved');
     }finally{
       await withTenant(pool,{tenantId:tenantA},async client=>{
+        await client.query('DELETE FROM social_posts WHERE tenant_id=$1',[tenantA]);
         await client.query('DELETE FROM dead_letter_queue WHERE tenant_id=$1',[tenantA]);
         await client.query('DELETE FROM tasks WHERE tenant_id=$1',[tenantA]);
       });
