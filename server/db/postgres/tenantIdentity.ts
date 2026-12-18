@@ -67,3 +67,24 @@ export async function provisionTenantForOwner(
     throw error;
   }finally{client.release();}
 }
+
+export async function getTenantRoleForOwner(
+  pool:PgPool,userId:string,tenantId:string
+):Promise<string|null>{
+  const owner=userId.trim();
+  const tenant=validateTenantId(tenantId);
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    await client.query("SELECT set_config('app.user_id',$1,true)",[owner]);
+    const result=await client.query<{role:string}>(
+      'SELECT role FROM tenant_memberships WHERE user_id=$1 AND tenant_id=$2',
+      [owner,tenant]
+    );
+    await client.query('COMMIT');
+    return result.rows[0]?.role||null;
+  }catch(error){
+    try{await client.query('ROLLBACK');}catch{/* preserve original error */}
+    throw error;
+  }finally{client.release();}
+}
