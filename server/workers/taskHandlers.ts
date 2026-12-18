@@ -20,6 +20,8 @@ export function createTaskHandlers():TaskHandlers{
   const textHandler=async(task:any,context:any)=>{
     if(!context.tenantId)throw new Error('TENANT_CONTEXT_REQUIRED');
     if(context.signal.aborted)throw new Error('WORKER_ABORTED');
+    if(process.env.NEXORA_GEMINI_FREE_TIER_CONFIRMED!=='true')
+      throw new Error('GEMINI_FREE_TIER_NOT_CONFIRMED; provider execution is disabled to prevent unapproved charges.');
     const pool=await getPostgresPool();
     const provider='gemini';
     if(!(await providerCircuitAllows(pool,context.tenantId,provider)))
