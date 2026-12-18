@@ -206,6 +206,7 @@ CREATE TABLE IF NOT EXISTS provider_circuit_breakers (
   provider text NOT NULL,
   state text NOT NULL DEFAULT 'closed' CHECK(state IN ('closed','open','half_open')),
   failure_count integer NOT NULL DEFAULT 0,
+  probe_inflight boolean NOT NULL DEFAULT false,
   opened_until timestamptz,
   last_error text,
   updated_at timestamptz NOT NULL DEFAULT now(),
