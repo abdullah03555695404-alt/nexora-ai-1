@@ -18,6 +18,15 @@ export async function createMediaJob(pool:PgPool,input:{
 }
 export async function claimMediaJob(pool:PgPool,tenantId:string,workerId:string,leaseSeconds=120){
   return withTenant(pool,{tenantId},async client=>{
+    const tenant=await client.query<{max_concurrency:number}>(
+      'SELECT max_concurrency FROM tenants WHERE id=$1 FOR UPDATE',[tenantId]
+    );
+    if(!tenant.rows[0])throw new Error('TENANT_NOT_FOUND');
+    const active=await client.query<{count:string}>(
+      "SELECT count(*)::text AS count FROM media_jobs WHERE tenant_id=$1 AND status='running'",
+      [tenantId]
+    );
+    if(Number(active.rows[0]?.count||0)>=tenant.rows[0].max_concurrency)return null;
     const r=await client.query<{id:string;stage:MediaStage;input:Record<string,unknown>;attempts:number;max_attempts:number}>(
       `SELECT id,stage,input,attempts,max_attempts FROM media_jobs
        WHERE tenant_id=$1 AND status IN ('queued','retry_wait') AND available_at<=now()
