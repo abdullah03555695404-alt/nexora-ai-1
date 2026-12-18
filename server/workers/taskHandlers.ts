@@ -5,7 +5,7 @@ import {
   releaseTenantBudget,settleTenantBudget
 } from '../agents/tenantQueue.ts';
 import {getPostgresPool} from '../db/postgres/pool.ts';
-import {recordTenantProviderMetric} from '../observability/telemetry.ts';
+import {recordTenantProviderMetric,newTraceId,withNexoraSpan} from '../observability/telemetry.ts';
 
 const SYSTEM:Record<string,string>={
   research:'Research the requested topic. Separate verified facts, uncertainty and sources. Never invent citations.',
@@ -34,11 +34,18 @@ export function createTaskHandlers():TaskHandlers{
     });
     const started=Date.now();
     try{
-      const reply=await streamProviderReply({
-        provider:'gemini',allowFailover:false,
-        systemInstruction:SYSTEM[task.kind]||'Complete the task accurately and safely.',
-        turns:[{role:'user',text:task.prompt}],
-        onChunk:()=>{}
+      const traceId=newTraceId();
+      const reply=await withNexoraSpan('nexora.provider.generate',{
+        'tenant.id':context.tenantId,'task.id':task.id,'provider.name':provider
+      },async span=>{
+        const result=await streamProviderReply({
+          provider:'gemini',allowFailover:false,
+          systemInstruction:SYSTEM[task.kind]||'Complete the task accurately and safely.',
+          turns:[{role:'user',text:task.prompt}],
+          onChunk:()=>{}
+        });
+        span.setAttribute('provider.model',result.model);
+        return result;
       });
       if(context.signal.aborted)throw new Error('WORKER_ABORTED');
       const outputTokens=Math.ceil(reply.fullText.length/4);
@@ -51,7 +58,7 @@ export function createTaskHandlers():TaskHandlers{
       await recordTenantProviderMetric(pool,{
         tenantId:context.tenantId,provider:reply.provider,model:reply.model,
         capability:task.kind,department:task.department,latencyMs:Date.now()-started,
-        tokensIn:estimatedInput,tokensOut:outputTokens,costMicros:0,outcome:'success'
+        tokensIn:estimatedInput,tokensOut:outputTokens,costMicros:0,outcome:'success',traceId
       });
       return {provider:reply.provider,model:reply.model,output:reply.fullText,estimatedTokens:estimatedInput+outputTokens};
     }catch(error){
