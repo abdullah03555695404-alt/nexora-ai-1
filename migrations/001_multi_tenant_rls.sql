@@ -178,6 +178,9 @@ CREATE TABLE IF NOT EXISTS spend_ledger (
 CREATE INDEX IF NOT EXISTS tasks_tenant_claim_idx
   ON tasks(tenant_id,state,available_at,priority DESC,created_at);
 CREATE INDEX IF NOT EXISTS agents_tenant_state_idx ON agents(tenant_id,state);
+ALTER TABLE provider_usage ADD COLUMN IF NOT EXISTS latency_ms integer CHECK(latency_ms IS NULL OR latency_ms>=0);
+ALTER TABLE provider_usage ADD COLUMN IF NOT EXISTS trace_id text;
+ALTER TABLE provider_usage ADD COLUMN IF NOT EXISTS outcome text NOT NULL DEFAULT 'success' CHECK(outcome IN ('success','error','timeout','rate_limited'));
 CREATE INDEX IF NOT EXISTS provider_usage_tenant_time_idx ON provider_usage(tenant_id,measured_at DESC);
 CREATE INDEX IF NOT EXISTS media_jobs_tenant_queue_idx ON media_jobs(tenant_id,status,available_at);
 CREATE INDEX IF NOT EXISTS social_posts_tenant_queue_idx ON social_posts(tenant_id,status,available_at);
