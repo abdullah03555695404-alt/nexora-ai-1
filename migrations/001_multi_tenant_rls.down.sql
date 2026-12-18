@@ -46,6 +46,7 @@ ALTER TABLE tool_registry DROP CONSTRAINT IF EXISTS tool_registry_tenant_name_uq
 ALTER TABLE tool_registry DROP CONSTRAINT IF EXISTS tool_registry_tenant_id_uq;
 ALTER TABLE tool_registry DROP CONSTRAINT IF EXISTS tool_registry_tenant_fk;
 ALTER TABLE daily_reports DROP CONSTRAINT IF EXISTS daily_reports_tenant_fk;
+ALTER TABLE daily_reports DROP CONSTRAINT IF EXISTS daily_reports_tenant_report_uq;
 ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_tenant_fk;
 ALTER TABLE provider_usage DROP CONSTRAINT IF EXISTS provider_usage_tenant_fk;
 ALTER TABLE worker_leases DROP CONSTRAINT IF EXISTS worker_leases_tenant_fk;
@@ -75,6 +76,8 @@ BEGIN
   END IF;
 END $$;
 ALTER TABLE tasks ADD CONSTRAINT tasks_idempotency_key_key UNIQUE(idempotency_key);
+ALTER TABLE daily_reports ADD CONSTRAINT daily_reports_report_day_scope_department_key
+  UNIQUE NULLS NOT DISTINCT(report_day,scope,department);
 CREATE UNIQUE INDEX agents_provider_name_uidx ON agents(provider,name);
 ALTER TABLE tool_registry ADD CONSTRAINT tool_registry_name_key UNIQUE(name);
 ALTER TABLE tasks ADD CONSTRAINT tasks_assigned_agent_id_fkey
