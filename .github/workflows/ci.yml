@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   verify:
@@ -41,10 +41,16 @@ jobs:
           cache: npm
       - name: Regenerate lockfile for PR fallback
         run: npm install --package-lock-only --ignore-scripts
-      - name: Explain lockfile PR fallback
+      - name: Commit regenerated lockfile on repair branch
+        continue-on-error: true
         run: |
-          echo "A generated package-lock.json artifact will be uploaded."
-          echo 'Commit it with: git add package-lock.json && git commit -m "chore: sync npm lockfile".'
+          if ! git diff --quiet -- package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            git commit -m "chore: sync npm lockfile"
+            git push origin "HEAD:${GITHUB_REF}" || echo "Branch push unavailable; use uploaded lockfile artifact."
+          fi
       - name: Install exactly from generated lockfile
         run: npm ci
       - name: Lint
