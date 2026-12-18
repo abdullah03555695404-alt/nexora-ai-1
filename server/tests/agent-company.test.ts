@@ -26,16 +26,16 @@ function lifecyclePool(seed:FakeAgent[],failOn=''){
   if(s==='COMMIT'){snapshot=null;return {rows:[],rowCount:0};}
   if(s==='ROLLBACK'){if(snapshot){states.clear();for(const [k,v] of snapshot)states.set(k,{...v});}snapshot=null;return {rows:[],rowCount:0};}
   if(s.startsWith('SELECT id,state FROM agents')){
-   const id=String(params[0]);const a=states.get(id);return {rows:(a?[{id:a.id,state:a.state}]:[]) as T[],rowCount:a?1:0};
+   const id=String(params[1]??params[0]);const a=states.get(id);return {rows:(a?[{id:a.id,state:a.state}]:[]) as T[],rowCount:a?1:0};
   }
   if(s.startsWith("UPDATE agents SET state='testing'")){
    const id=String(params[1]??params[0]),a=states.get(id);const ok=!!a&&a.state==='candidate'&&a.eligible!==false;
    if(ok)a!.state='testing';return {rows:(ok?[{id}]:[]) as T[],rowCount:ok?1:0};
   }
-  if(s.startsWith("UPDATE agents SET state='canary'")){const id=String(params[1]),a=states.get(id);if(a)a.state='canary';return {rows:[],rowCount:a?1:0};}
-  if(s.startsWith("UPDATE agents SET state='active',traffic_percent=$1")){const id=String(params[1]),a=states.get(id);if(a)a.state='active';return {rows:[],rowCount:a?1:0};}
-  if(s.startsWith("UPDATE agents SET state='active',traffic_percent=100")){const id=String(params[0]),a=states.get(id);if(a)a.state='active';return {rows:[],rowCount:a?1:0};}
-  if(s.startsWith("UPDATE agents SET state='quarantined'")){const id=String(params[0]),a=states.get(id);if(a)a.state='quarantined';return {rows:[],rowCount:a?1:0};}
+  if(s.startsWith("UPDATE agents SET state='canary'")){const id=String(params[2]??params[1]),a=states.get(id);if(a)a.state='canary';return {rows:[],rowCount:a?1:0};}
+  if(s.startsWith("UPDATE agents SET state='active',traffic_percent=$1")){const id=String(params[2]??params[1]),a=states.get(id);if(a)a.state='active';return {rows:[],rowCount:a?1:0};}
+  if(s.startsWith("UPDATE agents SET state='active',traffic_percent=100")){const id=String(params[1]??params[0]),a=states.get(id);if(a)a.state='active';return {rows:[],rowCount:a?1:0};}
+  if(s.startsWith("UPDATE agents SET state='quarantined'")){const id=String(params[1]??params[0]),a=states.get(id);if(a)a.state='quarantined';return {rows:[],rowCount:a?1:0};}
   if(s.startsWith('INSERT INTO audit_logs'))return {rows:[],rowCount:1};
   return {rows:[],rowCount:1};
  };
@@ -57,17 +57,17 @@ describe('Senior approval, canary and rollback lifecycle',()=>{
  });
  it('rejects an invalid canary percentage before changing state',async()=>{
   const f=lifecyclePool([{id:'old',state:'active'},{id:'new',state:'testing'}]);
-  await assert.rejects(()=>canaryReplace(f.pool,'old','new','admin-1',26),/CANARY_PERCENT_OUT_OF_RANGE/);
+  await assert.rejects(()=>canaryReplace(f.pool,'00000000-0000-4000-8000-000000000001','old','new','admin-1',26),/CANARY_PERCENT_OUT_OF_RANGE/);
   assert.equal(f.events.length,0);
  });
  it('moves a verified testing candidate to a 10 percent canary',async()=>{
   const f=lifecyclePool([{id:'old',state:'active'},{id:'new',state:'testing'}]);
-  const r=await canaryReplace(f.pool,'old','new','admin-1',10);
+  const r=await canaryReplace(f.pool,'00000000-0000-4000-8000-000000000001','old','new','admin-1',10);
   assert.equal(r.canaryPercent,10);assert.equal(f.states.get('new')?.state,'canary');assert.equal(f.states.get('old')?.state,'active');
  });
  it('rejects replacement if old agent is not active and rolls back',async()=>{
   const f=lifecyclePool([{id:'old',state:'paused'},{id:'new',state:'testing'}]);
-  await assert.rejects(()=>canaryReplace(f.pool,'old','new','admin-1'),/REPLACEMENT_OR_ACTIVE_AGENT_STATE_INVALID/);
+  await assert.rejects(()=>canaryReplace(f.pool,'00000000-0000-4000-8000-000000000001','old','new','admin-1'),/REPLACEMENT_OR_ACTIVE_AGENT_STATE_INVALID/);
   assert.equal(f.states.get('new')?.state,'testing');assert.ok(f.events.includes('ROLLBACK'));
  });
  it('rejects canary replacement when database update fails and rolls back',async()=>{
@@ -77,17 +77,17 @@ describe('Senior approval, canary and rollback lifecycle',()=>{
  });
  it('restores old agent to 100 percent and quarantines canary on rollback',async()=>{
   const f=lifecyclePool([{id:'old',state:'active'},{id:'new',state:'canary'}]);
-  await rollbackCanary(f.pool,'old','new','admin-1','p95 latency regression');
+  await rollbackCanary(f.pool,'00000000-0000-4000-8000-000000000001','old','new','admin-1','p95 latency regression');
   assert.equal(f.states.get('old')?.state,'active');assert.equal(f.states.get('new')?.state,'quarantined');assert.ok(f.events.some(x=>x.startsWith('INSERT INTO audit_logs')));
  });
  it('refuses rollback if the replacement is not currently canary',async()=>{
   const f=lifecyclePool([{id:'old',state:'active'},{id:'new',state:'testing'}]);
-  await assert.rejects(()=>rollbackCanary(f.pool,'old','new','admin-1','test failure'),/CANARY_STATE_INVALID/);
+  await assert.rejects(()=>rollbackCanary(f.pool,'00000000-0000-4000-8000-000000000001','old','new','admin-1','test failure'),/CANARY_STATE_INVALID/);
   assert.equal(f.states.get('new')?.state,'testing');assert.ok(f.events.includes('ROLLBACK'));
  });
  it('rolls back all state changes when rollback persistence fails',async()=>{
   const f=lifecyclePool([{id:'old',state:'active'},{id:'new',state:'canary'}],"INSERT INTO audit_logs");
-  await assert.rejects(()=>rollbackCanary(f.pool,'old','new','admin-1','audit failure'),/INJECTED_DB_FAILURE/);
+  await assert.rejects(()=>rollbackCanary(f.pool,'00000000-0000-4000-8000-000000000001','old','new','admin-1','audit failure'),/INJECTED_DB_FAILURE/);
   assert.equal(f.states.get('old')?.state,'active');assert.equal(f.states.get('new')?.state,'canary');assert.ok(f.events.includes('ROLLBACK'));
  });
 });
