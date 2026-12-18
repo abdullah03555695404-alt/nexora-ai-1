@@ -27,6 +27,7 @@ export async function queueSocialPost(pool:PgPool,input:{
   idempotencyKey:string;content:Record<string,unknown>;
 }){
   if(!PLATFORMS.has(input.platform))throw new Error('UNSUPPORTED_SOCIAL_PLATFORM');
+  const base=confirmationBase();
   const token=randomBytes(32).toString('base64url');
   const result=await withTenant(pool,{tenantId:input.tenantId},async client=>{
     const inserted=await client.query(
@@ -47,7 +48,7 @@ export async function queueSocialPost(pool:PgPool,input:{
   });
   return {
     ...result,
-    confirmationUrl:result.created?`${confirmationBase()}/api/social/confirm/${result.id}?token=${token}`:null
+    confirmationUrl:result.created?`${base}/api/social/confirm/${input.tenantId}/${result.id}?token=${token}`:null
   };
 }
 
@@ -105,11 +106,12 @@ export async function publishOneSocialPost(
     return {status:'published' as const,id:post.id,url:receipt.url};
   }catch(error){
     const message=(error instanceof Error?error.message:String(error)).slice(0,1000);
+    const retryAfter=Number((error as {retryAfterMs?:number})?.retryAfterMs)||0;
     const terminal=post.attempts>=5;
     await withTenant(pool,{tenantId},async client=>{
       await client.query(
         "UPDATE social_posts SET status=$1,available_at=CASE WHEN $1='approved' THEN now()+($2*interval '1 millisecond') ELSE now() END,last_error=$3,updated_at=now() WHERE tenant_id=$4 AND id=$5 AND status='publishing'",
-        [terminal?'failed':'approved',retryDelay(post.attempts),message,tenantId,post.id]
+        [terminal?'failed':'approved',Math.max(retryDelay(post.attempts),Math.min(1800000,Math.max(0,retryAfter))),message,tenantId,post.id]
       );
     });
     return {status:terminal?'failed' as const:'retry_scheduled' as const,id:post.id,error:message};
