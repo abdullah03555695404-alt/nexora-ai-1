@@ -1,3 +1,4 @@
+import {withTenant} from '../db/postgres/tenant.ts';
 export interface PgResult<T=Record<string,unknown>> {rows:T[];rowCount:number|null;}
 export interface PgClient {query<T=Record<string,unknown>>(sql:string,params?:unknown[]):Promise<PgResult<T>>;release():void;}
 export interface PgPool {connect():Promise<PgClient>;query<T=Record<string,unknown>>(sql:string,params?:unknown[]):Promise<PgResult<T>>;}
