@@ -18,6 +18,8 @@ import { internalCronRoutes } from './server/routes/internalCronRoutes.ts';
 import { attachLiveVoiceWebSocket } from './server/liveVoiceWs.ts';
 import { healthRoutes } from './server/routes/healthRoutes.ts';
 import { socialRoutes } from './server/routes/socialRoutes.ts';
+import { publicationRoutes } from './server/routes/publicationRoutes.ts';
+import { projectBuilderRoutes } from './server/routes/projectBuilderRoutes.ts';
 
 async function startServer() {
   const app = express();
@@ -31,6 +33,7 @@ async function startServer() {
     next();
   });
   app.use(express.json({ limit: '18mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '4kb' }));
   app.use(attachAuth);
   app.use('/api', verifyCsrfForCookieAuth);
 
@@ -45,6 +48,8 @@ async function startServer() {
 
   app.use('/api', healthRoutes);
   app.use('/api', socialRoutes);
+  app.use('/api', publicationRoutes);
+  app.use('/api', projectBuilderRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api', aiRoutes);
   app.use('/api', unifiedChatRoutes);
