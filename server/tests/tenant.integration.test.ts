@@ -63,6 +63,9 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
         return [first.rowCount,second.rowCount];
       });
       assert.deepEqual(duplicateCounts,[1,0]);
+      await withTenant(pool,{tenantId:tenantA},client=>
+        client.query("UPDATE tasks SET state='cancelled' WHERE tenant_id=$1",[tenantA])
+      );
 
       await assert.rejects(withTenant(pool,{tenantId:tenantA},async client=>{
         await client.query(
