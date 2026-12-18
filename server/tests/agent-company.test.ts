@@ -72,7 +72,7 @@ describe('Senior approval, canary and rollback lifecycle',()=>{
  });
  it('rejects canary replacement when database update fails and rolls back',async()=>{
   const f=lifecyclePool([{id:'old',state:'active'},{id:'new',state:'testing'}],"UPDATE agents SET state='active',traffic_percent=$1");
-  await assert.rejects(()=>canaryReplace(f.pool,'old','new','admin-1'),/INJECTED_DB_FAILURE/);
+  await assert.rejects(()=>canaryReplace(f.pool,'00000000-0000-4000-8000-000000000001','old','new','admin-1'),/INJECTED_DB_FAILURE/);
   assert.equal(f.states.get('old')?.state,'active');assert.equal(f.states.get('new')?.state,'testing');assert.ok(f.events.includes('ROLLBACK'));
  });
  it('restores old agent to 100 percent and quarantines canary on rollback',async()=>{
