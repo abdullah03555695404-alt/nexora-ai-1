@@ -73,6 +73,7 @@ WHERE d.task_id=t.id AND d.tenant_id IS NULL;
 ALTER TABLE dead_letter_queue ALTER COLUMN tenant_id SET NOT NULL;
 ALTER TABLE dead_letter_queue ADD CONSTRAINT dead_letter_tenant_fk FOREIGN KEY(tenant_id) REFERENCES tenants(id);
 ALTER TABLE dead_letter_queue DROP CONSTRAINT IF EXISTS dead_letter_queue_task_id_key;
+ALTER TABLE dead_letter_queue DROP CONSTRAINT IF EXISTS dead_letter_queue_task_id_fkey;
 ALTER TABLE dead_letter_queue ADD CONSTRAINT dead_letter_tenant_task_uq UNIQUE(tenant_id,task_id);
 ALTER TABLE dead_letter_queue ADD CONSTRAINT dead_letter_tenant_task_fk
   FOREIGN KEY(tenant_id,task_id) REFERENCES tasks(tenant_id,id);
