@@ -12,8 +12,11 @@ CREATE TABLE IF NOT EXISTS tenants (
   daily_spend_cap_micros bigint NOT NULL DEFAULT 0 CHECK (daily_spend_cap_micros >= 0),
   daily_token_cap bigint NOT NULL DEFAULT 0 CHECK (daily_token_cap >= 0),
   max_concurrency integer NOT NULL DEFAULT 2 CHECK (max_concurrency BETWEEN 1 AND 1000),
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
 
 INSERT INTO tenants(slug,name)
 VALUES ('legacy-default','Legacy / default tenant')
