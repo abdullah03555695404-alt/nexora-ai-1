@@ -113,3 +113,81 @@ export function verifyA2AMessage(
   if(a.length!==b.length||!timingSafeEqual(a,b))throw new Error('A2A_SIGNATURE_INVALID');
   return message;
 }
+
+function secureEndpoint(raw:string){
+  const url=new URL(raw);
+  if(url.protocol!=='https:'||url.username||url.password)throw new Error('AGENT_ENDPOINT_MUST_BE_HTTPS');
+  return url;
+}
+export class HttpMcpTransport implements McpTransport {
+  private readonly endpoint:URL;
+  constructor(endpoint:string,private readonly bearerToken:string){
+    this.endpoint=secureEndpoint(endpoint);
+    if(!bearerToken.trim())throw new Error('MCP_BEARER_TOKEN_REQUIRED');
+  }
+  async request(request:McpRequest,signal:AbortSignal):Promise<McpResponse>{
+    const response=await fetch(this.endpoint,{
+      method:'POST',
+      headers:{'content-type':'application/json','authorization':`Bearer ${this.bearerToken}`},
+      body:JSON.stringify(validateMcpRequest(request)),
+      signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])
+    });
+    if(!response.ok)throw new Error(`MCP_HTTP_${response.status}`);
+    const payload=await response.json() as McpResponse;
+    if(payload.jsonrpc!=='2.0'||payload.id!==request.id)throw new Error('MCP_RESPONSE_ID_MISMATCH');
+    return payload;
+  }
+}
+
+export class HttpA2ATransport implements A2ATransport {
+  private readonly endpoint:URL;
+  constructor(
+    endpoint:string,private readonly bearerToken:string,
+    private readonly tenantId:string,private readonly signingSecret:string
+  ){
+    this.endpoint=secureEndpoint(endpoint);
+    if(!bearerToken.trim()||signingSecret.length<32||!UUID.test(tenantId))
+      throw new Error('A2A_TRANSPORT_CONFIGURATION_INVALID');
+  }
+  async send(raw:A2AMessage,signal:AbortSignal):Promise<void>{
+    const message=validateA2AMessage(raw);
+    if(message.tenantId!==this.tenantId)throw new Error('A2A_TENANT_MISMATCH');
+    const signed={...message,signature:signA2AMessage(message,this.signingSecret)};
+    const response=await fetch(new URL('/v1/a2a/messages',this.endpoint),{
+      method:'POST',
+      headers:{'content-type':'application/json','authorization':`Bearer ${this.bearerToken}`},
+      body:JSON.stringify(signed),
+      signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])
+    });
+    if(!response.ok)throw new Error(`A2A_SEND_HTTP_${response.status}`);
+  }
+  async subscribe(
+    tenantId:string,handler:(message:A2AMessage)=>Promise<void>,signal:AbortSignal
+  ):Promise<void>{
+    if(tenantId!==this.tenantId)throw new Error('A2A_TENANT_MISMATCH');
+    const url=new URL('/v1/a2a/stream',this.endpoint);
+    url.searchParams.set('tenantId',tenantId);
+    const response=await fetch(url,{
+      headers:{authorization:`Bearer ${this.bearerToken}`,accept:'text/event-stream'},
+      signal
+    });
+    if(!response.ok||!response.body)throw new Error(`A2A_STREAM_HTTP_${response.status}`);
+    const reader=response.body.getReader(),decoder=new TextDecoder();
+    let buffer='';
+    try{
+      while(!signal.aborted){
+        const chunk=await reader.read();
+        if(chunk.done)break;
+        buffer+=decoder.decode(chunk.value,{stream:true});
+        const events=buffer.split('\n\n');
+        buffer=events.pop()||'';
+        for(const event of events){
+          const data=event.split('\n').find(line=>line.startsWith('data:'))?.slice(5).trim();
+          if(!data)continue;
+          const message=verifyA2AMessage(JSON.parse(data),this.signingSecret,this.tenantId);
+          await handler(message);
+        }
+      }
+    }finally{await reader.cancel().catch(()=>undefined);}
+  }
+}
