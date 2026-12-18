@@ -33,6 +33,7 @@ export async function reserveTenantBudget(pool:PgPool,input:BudgetRequest){
        RETURNING id,state`,
       [input.tenantId,input.taskId||null,input.idempotencyKey,input.estimatedCostMicros,input.estimatedTokens]
     );
+    if(result.rows[0]?.state!=='reserved')throw new Error('BUDGET_RESERVATION_ALREADY_USED');
     return result.rows[0];
   });
 }
@@ -128,19 +129,26 @@ export async function failTenantTask(
 
 export async function providerCircuitAllows(pool:PgPool,tenantId:string,provider:string):Promise<boolean>{
   return withTenant(pool,{tenantId},async client=>{
-    const r=await client.query<{state:string;opened_until:string|null}>(
-      'SELECT state,opened_until FROM provider_circuit_breakers WHERE tenant_id=$1 AND provider=$2',
+    const r=await client.query<{state:string;opened_until:string|null;probe_inflight:boolean}>(
+      'SELECT state,opened_until,probe_inflight FROM provider_circuit_breakers WHERE tenant_id=$1 AND provider=$2 FOR UPDATE',
       [tenantId,provider]
     );
     if(!r.rows[0]||r.rows[0].state==='closed')return true;
     if(r.rows[0].state==='open'&&r.rows[0].opened_until&&Date.parse(r.rows[0].opened_until)<=Date.now()){
       await client.query(
-        "UPDATE provider_circuit_breakers SET state='half_open',updated_at=now() WHERE tenant_id=$1 AND provider=$2 AND state='open'",
+        "UPDATE provider_circuit_breakers SET state='half_open',probe_inflight=true,updated_at=now() WHERE tenant_id=$1 AND provider=$2",
         [tenantId,provider]
       );
       return true;
     }
-    return r.rows[0].state==='half_open';
+    if(r.rows[0].state==='half_open'&&!r.rows[0].probe_inflight){
+      await client.query(
+        "UPDATE provider_circuit_breakers SET probe_inflight=true,updated_at=now() WHERE tenant_id=$1 AND provider=$2",
+        [tenantId,provider]
+      );
+      return true;
+    }
+    return false;
   });
 }
 
@@ -150,17 +158,18 @@ export async function recordProviderOutcome(
   return withTenant(pool,{tenantId},async client=>{
     if(success){
       await client.query(
-        "INSERT INTO provider_circuit_breakers(tenant_id,provider,state,failure_count,opened_until) VALUES($1,$2,'closed',0,NULL) ON CONFLICT(tenant_id,provider) DO UPDATE SET state='closed',failure_count=0,opened_until=NULL,last_error=NULL,updated_at=now()",
+        "INSERT INTO provider_circuit_breakers(tenant_id,provider,state,failure_count,probe_inflight,opened_until) VALUES($1,$2,'closed',0,false,NULL) ON CONFLICT(tenant_id,provider) DO UPDATE SET state='closed',failure_count=0,probe_inflight=false,opened_until=NULL,last_error=NULL,updated_at=now()",
         [tenantId,provider]
       );
     }else{
       await client.query(
-        `INSERT INTO provider_circuit_breakers(tenant_id,provider,state,failure_count,opened_until,last_error)
-         VALUES($1,$2,'closed',1,NULL,$3)
+        `INSERT INTO provider_circuit_breakers(tenant_id,provider,state,failure_count,probe_inflight,opened_until,last_error)
+         VALUES($1,$2,'closed',1,false,NULL,$3)
          ON CONFLICT(tenant_id,provider) DO UPDATE SET
            failure_count=provider_circuit_breakers.failure_count+1,
-           state=CASE WHEN provider_circuit_breakers.failure_count+1>=5 THEN 'open' ELSE provider_circuit_breakers.state END,
-           opened_until=CASE WHEN provider_circuit_breakers.failure_count+1>=5 THEN now()+interval '60 seconds' ELSE provider_circuit_breakers.opened_until END,
+           probe_inflight=false,
+           state=CASE WHEN provider_circuit_breakers.state='half_open' OR provider_circuit_breakers.failure_count+1>=5 THEN 'open' ELSE provider_circuit_breakers.state END,
+           opened_until=CASE WHEN provider_circuit_breakers.state='half_open' OR provider_circuit_breakers.failure_count+1>=5 THEN now()+interval '60 seconds' ELSE provider_circuit_breakers.opened_until END,
            last_error=EXCLUDED.last_error,updated_at=now()`,
         [tenantId,provider,(error||'provider failure').slice(0,1000)]
       );
