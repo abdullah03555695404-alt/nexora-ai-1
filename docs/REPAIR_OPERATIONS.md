@@ -27,7 +27,11 @@ export PG_SSL=false
 npx tsx server/db/postgres/migrate.ts
 npm test
 ```
-Migration 002 assigns all pre-existing tenant-owned records to `legacy-default`. Existing application users are not automatically attached to that tenant. Each user must provision a tenant through `POST /api/tenant/provision` or be explicitly mapped by an administrator.
+Migration 002 assigns all pre-existing tenant-owned records to `legacy-default`. Existing application users are not automatically attached to that tenant. Each user must provision a tenant through `POST /api/tenant/provision` or be explicitly mapped by an administrator. Existing SQLite HR tasks can be copied non-destructively after provisioning:
+```bash
+NEXORA_MIGRATE_OWNER_ID="authenticated-user-id" npm run migrate:legacy-agent-tasks
+```
+The import uses the owner-to-tenant membership, an idempotency key per legacy task, and never deletes SQLite source rows.
 
 ## Persistent worker
 The worker is disabled unless explicitly enabled on a persistent host:
