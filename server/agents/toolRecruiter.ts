@@ -61,7 +61,7 @@ export async function recruitTools(
       await c.query('COMMIT');
     }catch(error){await c.query('ROLLBACK');throw error;}finally{c.release();}
   }
-  let verified=0,tested=0,qualified=0,rejected=0;
+  let verified=0,tested=0,qualified=0,rejected=0,estimatedSpendMicros=0;
   for(const candidate of candidates){
     if(!allowedHttps(candidate.apiBaseUrl,policy.allowedHosts)||
        !allowedHttps(candidate.docsUrl,policy.allowedHosts)){
@@ -74,7 +74,7 @@ export async function recruitTools(
       catalog.sandboxTest(candidate),catalog.quota(candidate)
     ]);
     tested++;
-    const costOk=candidate.estimatedCostMicros<=Math.max(0,policy.dailySpendCapMicros);
+    const costOk=estimatedSpendMicros+candidate.estimatedCostMicros<=Math.max(0,policy.dailySpendCapMicros);
     if(!sandbox.passed||quota.remaining<1||!costOk){rejected++;continue;}
     await withTenant(pool,{tenantId},async client=>{
       await client.query(
@@ -100,7 +100,8 @@ export async function recruitTools(
       );
     });
     qualified++;
+    estimatedSpendMicros+=candidate.estimatedCostMicros;
   }
-  return {discovered:candidates.length,verified,tested,qualified,rejected,activated:0,
+  return {discovered:candidates.length,verified,tested,qualified,rejected,estimatedSpendMicros,activated:0,
     note:'Candidates remain inactive and pending; owner approval is mandatory.'};
 }
