@@ -98,7 +98,7 @@ describe('Autonomous human and technical reporting templates',()=>{
   const r=buildAutonomousDailyReport({reportDay:'2026-12-18',generatedAt:'2026-12-18T06:00:00+05:00',companyStatus:'PARTIAL',humanSummary:{completed:[],blocked:['PostgreSQL not connected'],costAndQuota:['Unknown; not measured'],nextStep:'Run local integration tests'},technical:{files:['server/db/postgres/pool.ts'],apis:[],limits:['No provider adapter'],tests:[{name:'postgres integration',status:'NOT_RUN'}],notes:[]},departments,sources:['test fixture']});
   const json=renderAutonomousJson(r),text=renderAutonomousText(r),html=renderAutonomousHtml(r);
   assert.equal(JSON.parse(json).departments.length,8);
-  assert.match(json,/"value": null/);assert.match(text,/نامعلوم/);assert.match(html,/NOT_CONNECTED/);
+  assert.match(json,/"value": null/);assert.match(text,/نامعلوم/);assert.match(html,/نامعلوم/);
   assert.equal(REPORT_DEPARTMENTS.join(','),'video,image,website,app,writing,delivery,hr,accounting');
  });
 });
