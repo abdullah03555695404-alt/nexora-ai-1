@@ -119,6 +119,21 @@ CREATE TABLE IF NOT EXISTS publications (
   UNIQUE(tenant_id,id)
 );
 
+CREATE TABLE IF NOT EXISTS builder_projects (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES tenants(id),
+  name text NOT NULL,
+  slug text NOT NULL,
+  kind text NOT NULL CHECK(kind IN ('website','app')),
+  files jsonb NOT NULL DEFAULT '{}'::jsonb,
+  deployment_manifest jsonb NOT NULL DEFAULT '{}'::jsonb,
+  status text NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','tested','ready','deployed','failed')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(tenant_id,slug),
+  UNIQUE(tenant_id,id)
+);
+
 CREATE TABLE IF NOT EXISTS media_jobs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES tenants(id),
@@ -218,7 +233,7 @@ DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY[
     'agents','tasks','tool_registry','daily_reports','audit_logs',
-    'provider_usage','worker_leases','dead_letter_queue','publications','media_jobs',
+    'provider_usage','worker_leases','dead_letter_queue','publications','builder_projects','media_jobs',
     'social_posts','spend_ledger','provider_circuit_breakers','budget_reservations'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',t);
