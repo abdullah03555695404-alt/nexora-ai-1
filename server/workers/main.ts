@@ -1,0 +1,19 @@
+import {getPostgresPool} from '../db/postgres/pool.ts';
+import {startFairTenantWorker} from './workerRuntime.ts';
+import {createTaskHandlers} from './taskHandlers.ts';
+
+if(process.env.NEXORA_WORKER_ENABLED!=='true'){
+  process.stdout.write('NEXORA worker disabled. Set NEXORA_WORKER_ENABLED=true on a persistent worker host.\n');
+}else{
+  const pool=await getPostgresPool();
+  const handle=await startFairTenantWorker(pool,createTaskHandlers(),{
+    workerId:process.env.NEXORA_WORKER_ID||`nexora-worker-${process.pid}`,
+    concurrency:Number(process.env.NEXORA_WORKER_CONCURRENCY||2),
+    pollMs:Number(process.env.NEXORA_WORKER_POLL_MS||2000),
+    leaseSeconds:120,heartbeatMs:30000,reapEveryLoops:10
+  });
+  process.stdout.write('NEXORA fair tenant worker started.\n');
+  const stop=()=>{void handle.stop().finally(()=>process.exit(0));};
+  process.once('SIGINT',stop);
+  process.once('SIGTERM',stop);
+}
