@@ -1,0 +1,168 @@
+-- 001_multi_tenant_rls.sql
+-- Run after 001_initial_schema on PostgreSQL 15+. Take a backup first.
+-- Existing records are assigned to the explicit legacy/default tenant.
+BEGIN;
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE TABLE IF NOT EXISTS tenants (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  slug text NOT NULL UNIQUE,
+  name text NOT NULL,
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','closed')),
+  daily_spend_cap_micros bigint NOT NULL DEFAULT 0 CHECK (daily_spend_cap_micros >= 0),
+  daily_token_cap bigint NOT NULL DEFAULT 0 CHECK (daily_token_cap >= 0),
+  max_concurrency integer NOT NULL DEFAULT 2 CHECK (max_concurrency BETWEEN 1 AND 1000),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+INSERT INTO tenants(slug,name)
+VALUES ('legacy-default','Legacy / default tenant')
+ON CONFLICT(slug) DO NOTHING;
+
+-- Existing tenant-owned records are preserved and assigned to legacy-default.
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS tenant_id uuid;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS tenant_id uuid;
+ALTER TABLE tool_registry ADD COLUMN IF NOT EXISTS tenant_id uuid;
+ALTER TABLE daily_reports ADD COLUMN IF NOT EXISTS tenant_id uuid;
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS tenant_id uuid;
+ALTER TABLE provider_usage ADD COLUMN IF NOT EXISTS tenant_id uuid;
+ALTER TABLE worker_leases ADD COLUMN IF NOT EXISTS tenant_id uuid;
+
+UPDATE agents SET tenant_id=(SELECT id FROM tenants WHERE slug='legacy-default') WHERE tenant_id IS NULL;
+UPDATE tasks SET tenant_id=(SELECT id FROM tenants WHERE slug='legacy-default') WHERE tenant_id IS NULL;
+UPDATE tool_registry SET tenant_id=(SELECT id FROM tenants WHERE slug='legacy-default') WHERE tenant_id IS NULL;
+UPDATE daily_reports SET tenant_id=(SELECT id FROM tenants WHERE slug='legacy-default') WHERE tenant_id IS NULL;
+UPDATE audit_logs SET tenant_id=(SELECT id FROM tenants WHERE slug='legacy-default') WHERE tenant_id IS NULL;
+UPDATE provider_usage SET tenant_id=(SELECT id FROM tenants WHERE slug='legacy-default') WHERE tenant_id IS NULL;
+UPDATE worker_leases SET tenant_id=(SELECT id FROM tenants WHERE slug='legacy-default') WHERE tenant_id IS NULL;
+
+ALTER TABLE agents ALTER COLUMN tenant_id SET NOT NULL;
+ALTER TABLE tasks ALTER COLUMN tenant_id SET NOT NULL;
+ALTER TABLE tool_registry ALTER COLUMN tenant_id SET NOT NULL;
+ALTER TABLE daily_reports ALTER COLUMN tenant_id SET NOT NULL;
+ALTER TABLE audit_logs ALTER COLUMN tenant_id SET NOT NULL;
+ALTER TABLE provider_usage ALTER COLUMN tenant_id SET NOT NULL;
+ALTER TABLE worker_leases ALTER COLUMN tenant_id SET NOT NULL;
+
+ALTER TABLE agents ADD CONSTRAINT agents_tenant_fk FOREIGN KEY(tenant_id) REFERENCES tenants(id);
+ALTER TABLE tasks ADD CONSTRAINT tasks_tenant_fk FOREIGN KEY(tenant_id) REFERENCES tenants(id);
+ALTER TABLE tool_registry ADD CONSTRAINT tool_registry_tenant_fk FOREIGN KEY(tenant_id) REFERENCES tenants(id);
+ALTER TABLE daily_reports ADD CONSTRAINT daily_reports_tenant_fk FOREIGN KEY(tenant_id) REFERENCES tenants(id);
+ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_tenant_fk FOREIGN KEY(tenant_id) REFERENCES tenants(id);
+ALTER TABLE provider_usage ADD CONSTRAINT provider_usage_tenant_fk FOREIGN KEY(tenant_id) REFERENCES tenants(id);
+ALTER TABLE worker_leases ADD CONSTRAINT worker_leases_tenant_fk FOREIGN KEY(tenant_id) REFERENCES tenants(id);
+
+-- Tenant-scoped unique keys. Keep globally unique UUID primary keys as stable identifiers.
+ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_idempotency_key_key;
+ALTER TABLE tasks ADD CONSTRAINT tasks_tenant_idempotency_uq UNIQUE(tenant_id,idempotency_key);
+ALTER TABLE agents DROP CONSTRAINT IF EXISTS agents_provider_name_uidx;
+DROP INDEX IF EXISTS agents_provider_name_uidx;
+ALTER TABLE agents ADD CONSTRAINT agents_tenant_provider_name_uq UNIQUE(tenant_id,provider,name);
+ALTER TABLE tool_registry DROP CONSTRAINT IF EXISTS tool_registry_name_key;
+ALTER TABLE tool_registry ADD CONSTRAINT tool_registry_tenant_name_uq UNIQUE(tenant_id,name);
+
+-- Tenant-owned worker leases: worker ids are unique only inside a tenant.
+ALTER TABLE worker_leases DROP CONSTRAINT IF EXISTS worker_leases_pkey;
+ALTER TABLE worker_leases ADD CONSTRAINT worker_leases_pkey PRIMARY KEY(tenant_id,worker_id);
+
+-- New tenant-owned application data.
+CREATE TABLE IF NOT EXISTS publications (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES tenants(id),
+  title text NOT NULL,
+  slug text NOT NULL,
+  language text NOT NULL DEFAULT 'ur',
+  format text NOT NULL DEFAULT 'digital-book',
+  content jsonb NOT NULL DEFAULT '{}'::jsonb,
+  status text NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','review','published','archived')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(tenant_id,slug),
+  UNIQUE(tenant_id,id)
+);
+
+CREATE TABLE IF NOT EXISTS media_jobs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES tenants(id),
+  publication_id uuid,
+  idempotency_key text NOT NULL,
+  stage text NOT NULL CHECK(stage IN ('research','script','image','video','qa','complete','failed')),
+  status text NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','running','retry_wait','succeeded','failed','dead_letter')),
+  input jsonb NOT NULL DEFAULT '{}'::jsonb,
+  output jsonb,
+  attempts integer NOT NULL DEFAULT 0,
+  max_attempts integer NOT NULL DEFAULT 3,
+  available_at timestamptz NOT NULL DEFAULT now(),
+  last_error text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(tenant_id,idempotency_key),
+  UNIQUE(tenant_id,id),
+  FOREIGN KEY(tenant_id,publication_id) REFERENCES publications(tenant_id,id)
+);
+
+CREATE TABLE IF NOT EXISTS social_posts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES tenants(id),
+  publication_id uuid,
+  platform text NOT NULL CHECK(platform IN ('youtube','tiktok','instagram','facebook','x')),
+  idempotency_key text NOT NULL,
+  status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','queued','publishing','published','failed','blocked')),
+  content jsonb NOT NULL DEFAULT '{}'::jsonb,
+  external_post_id text,
+  published_url text,
+  confirmation_token_hash text,
+  attempts integer NOT NULL DEFAULT 0,
+  available_at timestamptz NOT NULL DEFAULT now(),
+  last_error text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(tenant_id,idempotency_key),
+  UNIQUE(tenant_id,id),
+  FOREIGN KEY(tenant_id,publication_id) REFERENCES publications(tenant_id,id)
+);
+
+CREATE TABLE IF NOT EXISTS spend_ledger (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES tenants(id),
+  provider text NOT NULL,
+  model text NOT NULL DEFAULT '',
+  task_id uuid,
+  idempotency_key text NOT NULL,
+  tokens_in bigint NOT NULL DEFAULT 0 CHECK(tokens_in >= 0),
+  tokens_out bigint NOT NULL DEFAULT 0 CHECK(tokens_out >= 0),
+  cost_micros bigint NOT NULL DEFAULT 0 CHECK(cost_micros >= 0),
+  recorded_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(tenant_id,idempotency_key),
+  FOREIGN KEY(tenant_id,task_id) REFERENCES tasks(tenant_id,id)
+);
+
+-- Add tenant-scoped candidate/media references while retaining UUID primary keys.
+ALTER TABLE tasks ADD CONSTRAINT tasks_tenant_id_uq UNIQUE(tenant_id,id);
+ALTER TABLE agents ADD CONSTRAINT agents_tenant_id_uq UNIQUE(tenant_id,id);
+ALTER TABLE tool_registry ADD CONSTRAINT tool_registry_tenant_id_uq UNIQUE(tenant_id,id);
+
+CREATE INDEX IF NOT EXISTS tasks_tenant_claim_idx
+  ON tasks(tenant_id,state,available_at,priority DESC,created_at);
+CREATE INDEX IF NOT EXISTS agents_tenant_state_idx ON agents(tenant_id,state);
+CREATE INDEX IF NOT EXISTS provider_usage_tenant_time_idx ON provider_usage(tenant_id,measured_at DESC);
+CREATE INDEX IF NOT EXISTS media_jobs_tenant_queue_idx ON media_jobs(tenant_id,status,available_at);
+CREATE INDEX IF NOT EXISTS social_posts_tenant_queue_idx ON social_posts(tenant_id,status,available_at);
+CREATE INDEX IF NOT EXISTS spend_ledger_tenant_time_idx ON spend_ledger(tenant_id,recorded_at DESC);
+
+-- RLS. Application role must not be a superuser or BYPASSRLS role.
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'tenants','agents','tasks','tool_registry','daily_reports',
+    'audit_logs','provider_usage','worker_leases','publications',
+    'media_jobs','social_posts','spend_ledger'
+  ] LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',t);
+    EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (tenant_id = NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)',t);
+  END LOOP;
+END $$;
+
+COMMIT;
