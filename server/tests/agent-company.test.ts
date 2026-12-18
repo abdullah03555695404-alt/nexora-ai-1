@@ -5,6 +5,7 @@ import {runDiscovery} from '../agents/hrLifecycle.ts';
 import {scoreSeniorCandidate,approveSeniorCandidate} from '../agents/seniorAgentRecruiter.ts';
 import {canaryReplace,rollbackCanary} from '../agents/hrLifecycle.ts';
 import {runNightJob,type NightOps} from '../agents/nightlyScheduler.ts';
+import {buildAutonomousDailyReport,renderAutonomousJson,renderAutonomousText,renderAutonomousHtml,REPORT_DEPARTMENTS} from '../reports/autonomousTemplates.ts';
 import type {PgPool} from '../agents/postgresQueue.ts';
 describe('NEXORA autonomous company modules',()=>{
  it('ranks senior talent using quality, latency, reliability, cost and security',()=>{const strong=scoreSeniorCandidate({samples:30,p50LatencyMs:100,p95LatencyMs:250,qualityScore:0.99,uptimeRatio:0.999,failureRate:0.001,costPerSuccessMicros:0,testPassed:true,securityPassed:true},5000);const slow=scoreSeniorCandidate({samples:30,p50LatencyMs:2000,p95LatencyMs:4900,qualityScore:0.99,uptimeRatio:0.999,failureRate:0.001,costPerSuccessMicros:0,testPassed:true,securityPassed:true},5000);assert.ok(strong.score>slow.score);assert.equal(strong.speedScore,0.95);});
@@ -89,4 +90,21 @@ describe('Senior approval, canary and rollback lifecycle',()=>{
   await assert.rejects(()=>rollbackCanary(f.pool,'old','new','admin-1','audit failure'),/INJECTED_DB_FAILURE/);
   assert.equal(f.states.get('old')?.state,'active');assert.equal(f.states.get('new')?.state,'canary');assert.ok(f.events.includes('ROLLBACK'));
  });
+});
+
+describe('Autonomous human and technical reporting templates',()=>{
+ it('includes all requested departments and preserves unknown values as null',()=>{
+  const departments=REPORT_DEPARTMENTS.map(department=>({department,status:'PARTIAL' as const,tasksCreated:{value:null,unit:'tasks',status:'NOT_MEASURED' as const},tasksSucceeded:{value:null,unit:'tasks',status:'NOT_MEASURED' as const},tasksFailed:{value:null,unit:'tasks',status:'NOT_MEASURED' as const},outputs:{value:null,unit:'outputs',status:'NOT_CONNECTED' as const},verifiedViews:{value:null,unit:'views',status:'NOT_CONNECTED' as const},verifiedLikes:{value:null,unit:'likes',status:'NOT_CONNECTED' as const},costMicros:{value:null,unit:'micro-units',status:'NOT_MEASURED' as const},quotaUsed:{value:null,unit:'requests',status:'NOT_MEASURED' as const},quotaLimit:{value:null,unit:'requests',status:'NOT_MEASURED' as const},completedWork:[],blockedWork:['Provider not connected'],nextStep:'Connect an approved adapter'}));
+  const r=buildAutonomousDailyReport({reportDay:'2026-12-18',generatedAt:'2026-12-18T06:00:00+05:00',companyStatus:'PARTIAL',humanSummary:{completed:[],blocked:['PostgreSQL not connected'],costAndQuota:['Unknown; not measured'],nextStep:'Run local integration tests'},technical:{files:['server/db/postgres/pool.ts'],apis:[],limits:['No provider adapter'],tests:[{name:'postgres integration',status:'NOT_RUN'}],notes:[]},departments,sources:['test fixture']});
+  const json=renderAutonomousJson(r),text=renderAutonomousText(r),html=renderAutonomousHtml(r);
+  assert.equal(JSON.parse(json).departments.length,8);
+  assert.match(json,/"value": null/);assert.match(text,/نامعلوم/);assert.match(html,/NOT_CONNECTED/);
+  assert.equal(REPORT_DEPARTMENTS.join(','),'video,image,website,app,writing,delivery,hr,accounting');
+ });
+});
+it('runs senior discovery before general tool discovery under the nightly job lock',async()=>{
+ const calls:string[]=[];
+ const ops:NightOps={acquireLock:async()=>true,releaseLock:async()=>{calls.push('unlock');},queueSweep:async()=>null,healthCheck:async()=>null,discoverSeniorAgents:async()=>{calls.push('senior');return {candidates:1};},discoverTools:async()=>{calls.push('tools');return {candidates:2};},runProductionWork:async()=>null,retrySweep:async()=>null,hrReview:async()=>null,prepareReports:async()=>null,finalizeReports:async()=>null};
+ const result=await runNightJob('tool_discovery',ops);
+ assert.equal(result.status,'completed');assert.deepEqual(calls,['senior','tools','unlock']);
 });
