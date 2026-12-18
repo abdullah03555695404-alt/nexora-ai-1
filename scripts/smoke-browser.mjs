@@ -43,18 +43,18 @@ try {
   }
 
   const api = await page.evaluate(async () => {
-    const response = await fetch('/api/platform/status');
+    const response = await fetch('/api/health');
     const body = await response.json();
-    return { status: response.status, providers: Array.isArray(body.providers) ? body.providers.length : 0 };
+    return { status: response.status, database: body.database, service: body.service };
   });
-  if (api.status !== 200 || api.providers < 1) {
-    throw new Error(`Browser API smoke test failed: ${JSON.stringify(api)}`);
+  if (api.status !== 200 || api.database !== 'connected') {
+    throw new Error(`Browser health smoke test failed: ${JSON.stringify(api)}`);
   }
 
   console.log('PASS: mobile React UI mounted.');
   console.log('PASS: no uncaught browser runtime errors.');
   console.log(`PASS: no horizontal overflow at 390px (${JSON.stringify(dimensions)}).`);
-  console.log(`PASS: same-origin provider API returned HTTP ${api.status} with ${api.providers} providers.`);
+  console.log(`PASS: same-origin PostgreSQL health API returned HTTP ${api.status} (${api.database}).`);
 } finally {
   await browser.close();
 }
