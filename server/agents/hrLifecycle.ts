@@ -28,7 +28,7 @@ export async function runDiscovery(
   return {
     discovered:result.discovered,verified:result.verified,tested:result.tested,
     approvalPending:result.qualified,rejected:result.rejected,activated:0,
-    estimatedSpendMicros:0,note:result.note
+    estimatedSpendMicros:result.estimatedSpendMicros||0,note:result.note
   };
 }
 export async function approveTool(
