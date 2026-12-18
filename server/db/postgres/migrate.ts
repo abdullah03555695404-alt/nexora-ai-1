@@ -11,7 +11,7 @@ const ADVISORY_LOCK_ID=741_928_601;
 const here=path.dirname(fileURLToPath(import.meta.url));
 
 function stripOuterTransaction(sql:string):string {
-  return sql.replace(/^\s*BEGIN\s*;?/i,'').replace(/COMMIT\s*;?\s*$/i,'');
+  return sql.replace(/^\s*BEGIN\s*;?/im,'').replace(/COMMIT\s*;?\s*$/i,'');
 }
 async function withClient<T>(fn:(client:PgClient)=>Promise<T>):Promise<T>{
   const pool=await getPostgresPool();const client=await pool.connect();
@@ -25,6 +25,8 @@ export async function runPostgresMigrations():Promise<{applied:string[];skipped:
   return withClient(async client=>{
     await client.query('SELECT pg_advisory_lock($1)',[ADVISORY_LOCK_ID]);
     try {
+      const version=await client.query<{version_num:number}>(`SELECT current_setting('server_version_num')::int AS version_num`);
+      if(Number(version.rows[0]?.version_num)<150000) throw new Error('PostgreSQL 15 or newer is required.');
       await client.query('BEGIN');
       await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations(
         version text PRIMARY KEY,
