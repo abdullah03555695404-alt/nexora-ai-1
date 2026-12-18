@@ -37,7 +37,7 @@ export async function getPostgresPool():Promise<PgPool> {
   const connectionTimeoutMillis=positiveInt('PG_CONNECTION_TIMEOUT_MS',10000,1000,120000);
   const ssl=sslConfig();
   // pg is an optional runtime dependency until PostgreSQL mode is explicitly enabled.
-  // @ts-expect-error Install the pg package before starting PostgreSQL workers.
+  // @ts-ignore pg is installed only when PostgreSQL mode is enabled.
   const pg=await import('pg');
   const PoolCtor=pg.Pool as unknown as new(options:Record<string,unknown>)=>NativePool;
   const p=new PoolCtor({connectionString,max,idleTimeoutMillis,connectionTimeoutMillis,ssl,application_name:'nexora-ai'});
