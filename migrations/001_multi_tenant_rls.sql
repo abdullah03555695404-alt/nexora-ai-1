@@ -245,6 +245,17 @@ BEGIN
   CREATE POLICY tenant_isolation ON tenants
     USING (id = NULLIF(current_setting('app.tenant_id',true),'')::uuid)
     WITH CHECK (id = NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+  ALTER TABLE tenant_memberships ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE tenant_memberships FORCE ROW LEVEL SECURITY;
+  CREATE POLICY tenant_membership_isolation ON tenant_memberships
+    USING (
+      user_id = NULLIF(current_setting('app.user_id',true),'')
+      OR current_setting('app.worker_control',true)='true'
+    )
+    WITH CHECK (
+      user_id = NULLIF(current_setting('app.user_id',true),'')
+      OR current_setting('app.worker_control',true)='true'
+    );
 END $$;
 
 COMMIT;
