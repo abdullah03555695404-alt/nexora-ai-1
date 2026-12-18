@@ -10,6 +10,7 @@ export type TaskHandler=(task:QueueTask,context:TaskExecutionContext)=>Promise<R
 export interface TaskHandlers { [kind:string]:TaskHandler; }
 export interface QueueWorkerOptions {workerId:string;leaseSeconds?:number;heartbeatMs?:number;}
 export async function processOneTask(pool:PgPool,handlers:TaskHandlers,options:QueueWorkerOptions,signal:AbortSignal):Promise<boolean>{
+  if(signal.aborted)return false;
   const workerId=options.workerId;
   const {claim}=await import('../agents/postgresQueue.ts');
   const task=await claim(pool,workerId,options.leaseSeconds??90);
