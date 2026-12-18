@@ -17,7 +17,7 @@ export async function recoverExpiredLeases(pool:PgPool,limit=100){
   const c=await pool.connect();
   try{
     await c.query('BEGIN');
-    const q=await c.query<{id:string;attempt:number;max_attempts:number;last_error:string|null}>(
+    const q=await c.query<{id:string;attempt:number;max_attempts:number;last_error:string|null;state:string}>(
       "WITH expired AS (SELECT id,attempt,max_attempts,last_error FROM tasks WHERE state IN ('leased','running') AND lease_until<=now() ORDER BY lease_until ASC LIMIT $1 FOR UPDATE SKIP LOCKED), moved AS (UPDATE tasks t SET state=CASE WHEN e.attempt>=e.max_attempts THEN 'dead_letter' ELSE 'retry_wait' END,available_at=CASE WHEN e.attempt>=e.max_attempts THEN now() ELSE now()+((LEAST(3600,POWER(2,GREATEST(0,e.attempt-1)))::int) * interval '1 second') END,lease_owner=NULL,lease_until=NULL,last_error=COALESCE(e.last_error,'Worker lease expired.'),updated_at=now() FROM expired e WHERE t.id=e.id RETURNING t.id,t.attempt,t.max_attempts,t.last_error,t.state) SELECT * FROM moved",
       [Math.max(1,Math.min(1000,limit))]
     );
