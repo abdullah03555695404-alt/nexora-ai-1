@@ -19,6 +19,9 @@ BEGIN
   DROP POLICY IF EXISTS tenant_isolation ON tenants;
   ALTER TABLE tenants NO FORCE ROW LEVEL SECURITY;
   ALTER TABLE tenants DISABLE ROW LEVEL SECURITY;
+  DROP POLICY IF EXISTS tenant_membership_isolation ON tenant_memberships;
+  ALTER TABLE tenant_memberships NO FORCE ROW LEVEL SECURITY;
+  ALTER TABLE tenant_memberships DISABLE ROW LEVEL SECURITY;
 END $$;
 
 DROP TABLE IF EXISTS media_jobs;
