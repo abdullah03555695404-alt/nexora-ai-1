@@ -42,7 +42,7 @@ NEXORA_WORKER_CONCURRENCY=2
 NEXORA_GEMINI_FREE_TIER_CONFIRMED=true
 npm run worker
 ``
-A tenant must also have an explicitly configured positive daily token budget. New tenants default to zero spend and zero tokens. Gemini failover to paid providers is disabled. Never set the free-tier confirmation flag unless the key/account is known to be on a free tier.
+A tenant must also have an explicitly configured positive daily token budget. The tenant owner can set a free-tier token allowance through `PATCH /api/tenant/budget` with `{"dailyTokenCap":10000,"maxConcurrency":2,"dailySpendCapMicros":0}`. New tenants default to zero spend and zero tokens. Paid spend is locked to zero in this route and Gemini failover to paid providers is disabled. Never set the free-tier confirmation flag unless the key/account is known to be on a free tier.
 
 Do not start this worker in a Vercel serverless function. Vercel Production deployment is not part of this repair.
 
