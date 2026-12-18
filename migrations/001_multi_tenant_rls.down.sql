@@ -1,25 +1,39 @@
 -- 001_multi_tenant_rls.down.sql
--- Rollback removes tenant-specific new tables/data. Back up before running.
+-- Run only after stopping workers and taking a verified database backup.
+-- This removes the new tenant-owned tables and their data.
 BEGIN;
+
 DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY[
-    'tenants','agents','tasks','tool_registry','daily_reports',
-    'audit_logs','provider_usage','worker_leases','publications',
-    'media_jobs','social_posts','spend_ledger'
+    'agents','tasks','tool_registry','daily_reports','audit_logs',
+    'provider_usage','worker_leases','dead_letter_queue','publications',
+    'media_jobs','social_posts','spend_ledger','provider_circuit_breakers',
+    'budget_reservations'
   ] LOOP
     EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I',t);
     EXECUTE format('ALTER TABLE %I NO FORCE ROW LEVEL SECURITY',t);
     EXECUTE format('ALTER TABLE %I DISABLE ROW LEVEL SECURITY',t);
   END LOOP;
+  DROP POLICY IF EXISTS tenant_isolation ON tenants;
+  ALTER TABLE tenants NO FORCE ROW LEVEL SECURITY;
+  ALTER TABLE tenants DISABLE ROW LEVEL SECURITY;
 END $$;
 
 DROP TABLE IF EXISTS media_jobs;
 DROP TABLE IF EXISTS social_posts;
 DROP TABLE IF EXISTS spend_ledger;
+DROP TABLE IF EXISTS provider_circuit_breakers;
+DROP TABLE IF EXISTS budget_reservations;
 DROP TABLE IF EXISTS publications;
 
+ALTER TABLE dead_letter_queue DROP CONSTRAINT IF EXISTS dead_letter_tenant_task_fk;
+ALTER TABLE dead_letter_queue DROP CONSTRAINT IF EXISTS dead_letter_tenant_task_uq;
+ALTER TABLE dead_letter_queue DROP CONSTRAINT IF EXISTS dead_letter_tenant_fk;
+ALTER TABLE dead_letter_queue DROP COLUMN IF EXISTS tenant_id;
+
+ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_tenant_agent_fk;
 ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_tenant_idempotency_uq;
 ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_tenant_id_uq;
 ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_tenant_fk;
@@ -33,6 +47,7 @@ ALTER TABLE daily_reports DROP CONSTRAINT IF EXISTS daily_reports_tenant_fk;
 ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_tenant_fk;
 ALTER TABLE provider_usage DROP CONSTRAINT IF EXISTS provider_usage_tenant_fk;
 ALTER TABLE worker_leases DROP CONSTRAINT IF EXISTS worker_leases_tenant_fk;
+
 ALTER TABLE worker_leases DROP CONSTRAINT IF EXISTS worker_leases_pkey;
 ALTER TABLE worker_leases ADD CONSTRAINT worker_leases_pkey PRIMARY KEY(worker_id);
 
@@ -44,7 +59,7 @@ ALTER TABLE audit_logs DROP COLUMN IF EXISTS tenant_id;
 ALTER TABLE provider_usage DROP COLUMN IF EXISTS tenant_id;
 ALTER TABLE worker_leases DROP COLUMN IF EXISTS tenant_id;
 
--- Restore original global uniqueness only if tenant-specific values are unique globally.
+-- Restore original global unique keys only if values are unique across tenants.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM tasks GROUP BY idempotency_key HAVING count(*)>1) THEN
@@ -60,5 +75,7 @@ END $$;
 ALTER TABLE tasks ADD CONSTRAINT tasks_idempotency_key_key UNIQUE(idempotency_key);
 CREATE UNIQUE INDEX agents_provider_name_uidx ON agents(provider,name);
 ALTER TABLE tool_registry ADD CONSTRAINT tool_registry_name_key UNIQUE(name);
+
+DROP TABLE IF EXISTS tenant_memberships;
 DROP TABLE IF EXISTS tenants;
 COMMIT;
