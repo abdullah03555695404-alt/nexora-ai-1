@@ -3,6 +3,7 @@ import {checkpoint,complete,extendLease,fail} from '../agents/postgresQueue.ts';
 
 export interface TaskExecutionContext {
   workerId:string;
+  tenantId?:string;
   signal:AbortSignal;
   checkpoint(data:Record<string,unknown>):Promise<void>;
 }
@@ -96,7 +97,7 @@ export async function processOneFairTenantTask(
     });
     let timeout:ReturnType<typeof setTimeout>|undefined;
     const work=handler(task,{
-      workerId,signal:controller.signal,
+      workerId,tenantId,signal:controller.signal,
       checkpoint:data=>checkpointTenantTask(pool,tenantId,task.id,workerId,{
         ...data,checkpointedAt:new Date().toISOString()
       })
