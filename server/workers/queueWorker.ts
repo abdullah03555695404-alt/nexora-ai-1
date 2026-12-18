@@ -79,7 +79,13 @@ export async function processOneFairTenantTask(
   }
   const leaseSeconds=options.leaseSeconds??90;
   const heartbeatMs=options.heartbeatMs??30000;
-  const timeoutMs=Math.max(1000,Math.min(600000,Number(process.env.NEXORA_TASK_TIMEOUT_MS)||120000));
+  const defaultTimeouts:Record<string,number>={
+    research:90000,writing:120000,code:180000,website:240000,app:240000,
+    image:300000,video:600000
+  };
+  const configuredTimeout=Number(process.env[`NEXORA_${task.kind.toUpperCase()}_TIMEOUT_MS'])||
+    Number(process.env.NEXORA_TASK_TIMEOUT_MS)||defaultTimeouts[task.kind]||120000;
+  const timeoutMs=Math.max(1000,Math.min(600000,configuredTimeout));
   const controller=new AbortController();
   let leaseError:Error|undefined;
   const abort=()=>controller.abort(signal.reason);
