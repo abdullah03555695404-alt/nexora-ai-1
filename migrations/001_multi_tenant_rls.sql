@@ -64,6 +64,10 @@ ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_tenant_fk FOREIGN KEY(tenant_id
 ALTER TABLE provider_usage ADD CONSTRAINT provider_usage_tenant_fk FOREIGN KEY(tenant_id) REFERENCES tenants(id);
 ALTER TABLE worker_leases ADD CONSTRAINT worker_leases_tenant_fk FOREIGN KEY(tenant_id) REFERENCES tenants(id);
 
+ALTER TABLE daily_reports DROP CONSTRAINT IF EXISTS daily_reports_report_day_scope_department_key;
+ALTER TABLE daily_reports ADD CONSTRAINT daily_reports_tenant_report_uq
+  UNIQUE NULLS NOT DISTINCT(tenant_id,report_day,scope,department);
+
 ALTER TABLE tasks ADD CONSTRAINT tasks_tenant_id_uq UNIQUE(tenant_id,id);
 ALTER TABLE agents ADD CONSTRAINT agents_tenant_id_uq UNIQUE(tenant_id,id);
 ALTER TABLE tool_registry ADD CONSTRAINT tool_registry_tenant_id_uq UNIQUE(tenant_id,id);
