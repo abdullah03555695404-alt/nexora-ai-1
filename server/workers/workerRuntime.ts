@@ -56,6 +56,7 @@ import {
   createFairTenantScheduler,recoverTenantLeases
 } from '../agents/tenantQueue.ts';
 import {withTenant} from '../db/postgres/tenant.ts';
+import {listTenantIdsForWorker} from '../db/postgres/tenantIdentity.ts';
 import {processOneFairTenantTask} from './queueWorker.ts';
 
 export async function runFairWorker(
@@ -72,8 +73,8 @@ export async function runFairWorker(
         claimNext,signal
       )));
       if(++loops%10===0){
-        const ids=await pool.query<{tenant_id:string}>('SELECT DISTINCT tenant_id FROM tenant_memberships ORDER BY tenant_id');
-        for(const row of ids.rows)await recoverTenantLeases(pool,row.tenant_id,100);
+        const ids=await listTenantIdsForWorker(pool);
+        for(const tenantId of ids)await recoverTenantLeases(pool,tenantId,100);
       }
       if(!work.some(Boolean))await delay(pollMs,undefined,{signal});
     }catch(error){
@@ -90,32 +91,30 @@ export async function startFairTenantWorker(
   const workerId=options.workerId.trim();
   if(!workerId||workerId.length>128)throw new Error('Worker id must be 1..128 characters.');
   const controller=new AbortController();
-  const tenants=await pool.query<{tenant_id:string}>(
-    'SELECT DISTINCT tenant_id FROM tenant_memberships ORDER BY tenant_id'
-  );
-  for(const row of tenants.rows){
-    await withTenant(pool,{tenantId:row.tenant_id},async client=>{
+  const tenantIds=await listTenantIdsForWorker(pool);
+  for(const tenantId of tenantIds){
+    await withTenant(pool,{tenantId},async client=>{
       await client.query(
         `INSERT INTO worker_leases(tenant_id,worker_id,state,heartbeat_at,lease_until,metadata)
          VALUES($1,$2,'running',now(),now()+interval '2 minutes',$3::jsonb)
          ON CONFLICT(tenant_id,worker_id) DO UPDATE SET state='running',
          heartbeat_at=now(),lease_until=now()+interval '2 minutes',metadata=EXCLUDED.metadata`,
-        [row.tenant_id,workerId,JSON.stringify({pid:process.pid,mode:'fair-tenant-worker'})]
+        [tenantId,workerId,JSON.stringify({pid:process.pid,mode:'fair-tenant-worker'})]
       );
     });
   }
   const heartbeat=setInterval(()=>{
-    for(const row of tenants.rows){
-      void withTenant(pool,{tenantId:row.tenant_id},client=>client.query(
+    for(const tenantId of tenantIds){
+      void withTenant(pool,{tenantId},client=>client.query(
         "UPDATE worker_leases SET heartbeat_at=now(),lease_until=now()+interval '2 minutes',state='running' WHERE tenant_id=$1 AND worker_id=$2",
-        [row.tenant_id,workerId]
+        [tenantId,workerId]
       )).catch(()=>process.stderr.write('[tenant-worker] heartbeat failed\\n'));
     }
   },30000);
   const running=runFairWorker(pool,handlers,options,controller.signal).finally(async()=>{
     clearInterval(heartbeat);
-    for(const row of tenants.rows){
-      await withTenant(pool,{tenantId:row.tenant_id},client=>client.query(
+    for(const tenantId of tenantIds){
+      await withTenant(pool,{tenantId},client=>client.query(
         "UPDATE worker_leases SET state='stopped',lease_until=NULL,heartbeat_at=now() WHERE tenant_id=$1 AND worker_id=$2",
         [row.tenant_id,workerId]
       )).catch(()=>undefined);
