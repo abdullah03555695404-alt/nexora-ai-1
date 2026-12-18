@@ -1,5 +1,6 @@
 import type {PgPool,QueueTask} from './postgresQueue.ts';
 import {withTenant} from '../db/postgres/tenant.ts';
+import {listTenantIdsForWorker} from '../db/postgres/tenantIdentity.ts';
 
 export interface BudgetRequest {
   tenantId:string;taskId?:string|null;idempotencyKey:string;
@@ -203,10 +204,7 @@ export async function recoverTenantLeases(pool:PgPool,tenantId:string,limit=100)
 export function createFairTenantScheduler(pool:PgPool,workerId:string){
   let cursor=0;
   return async function claimNext(leaseSeconds=90):Promise<{tenantId:string;task:QueueTask}|null>{
-    const membership=await pool.query<{tenant_id:string}>(
-      'SELECT DISTINCT tenant_id FROM tenant_memberships ORDER BY tenant_id'
-    );
-    const tenants=membership.rows.map(row=>row.tenant_id);
+    const tenants=await listTenantIdsForWorker(pool);
     if(!tenants.length)return null;
     for(let offset=0;offset<tenants.length;offset++){
       const index=(cursor+offset)%tenants.length;
