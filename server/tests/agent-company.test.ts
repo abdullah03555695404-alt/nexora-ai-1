@@ -29,7 +29,7 @@ function lifecyclePool(seed:FakeAgent[],failOn=''){
    const id=String(params[0]);const a=states.get(id);return {rows:(a?[{id:a.id,state:a.state}]:[]) as T[],rowCount:a?1:0};
   }
   if(s.startsWith("UPDATE agents SET state='testing'")){
-   const id=String(params[0]),a=states.get(id);const ok=!!a&&a.state==='candidate'&&a.eligible!==false;
+   const id=String(params[1]??params[0]),a=states.get(id);const ok=!!a&&a.state==='candidate'&&a.eligible!==false;
    if(ok)a!.state='testing';return {rows:(ok?[{id}]:[]) as T[],rowCount:ok?1:0};
   }
   if(s.startsWith("UPDATE agents SET state='canary'")){const id=String(params[1]),a=states.get(id);if(a)a.state='canary';return {rows:[],rowCount:a?1:0};}
@@ -46,13 +46,13 @@ function lifecyclePool(seed:FakeAgent[],failOn=''){
 describe('Senior approval, canary and rollback lifecycle',()=>{
  it('approves only an eligible senior candidate into testing, never active',async()=>{
   const f=lifecyclePool([{id:'new',state:'candidate',eligible:true}]);
-  const r=await approveSeniorCandidate(f.pool,'new','admin-1');
+  const r=await approveSeniorCandidate(f.pool,'00000000-0000-4000-8000-000000000001','new','admin-1');
   assert.equal(r.state,'testing');assert.equal(f.states.get('new')?.state,'testing');
   assert.ok(f.events.some(x=>x.includes('agent.senior_approved'))||f.events.some(x=>x.startsWith('INSERT INTO audit_logs')));
  });
  it('rejects a candidate that fails senior gates and rolls back',async()=>{
   const f=lifecyclePool([{id:'weak',state:'candidate',eligible:false}]);
-  await assert.rejects(()=>approveSeniorCandidate(f.pool,'weak','admin-1'),/SENIOR_CANDIDATE_GATES_NOT_MET/);
+  await assert.rejects(()=>approveSeniorCandidate(f.pool,'00000000-0000-4000-8000-000000000001','weak','admin-1'),/SENIOR_CANDIDATE_GATES_NOT_MET/);
   assert.equal(f.states.get('weak')?.state,'candidate');assert.ok(f.events.includes('ROLLBACK'));
  });
  it('rejects an invalid canary percentage before changing state',async()=>{
