@@ -29,6 +29,7 @@ DROP TABLE IF EXISTS social_posts;
 DROP TABLE IF EXISTS spend_ledger;
 DROP TABLE IF EXISTS provider_circuit_breakers;
 DROP TABLE IF EXISTS budget_reservations;
+DROP TABLE IF EXISTS a2a_inbox;
 DROP TABLE IF EXISTS builder_projects;
 DROP TABLE IF EXISTS publications;
 
