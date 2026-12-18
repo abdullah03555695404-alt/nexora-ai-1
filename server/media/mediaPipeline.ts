@@ -53,10 +53,24 @@ function subtitleFilter(file:string){
   const escaped=path.resolve(file).replace(/\\/g,'/').replace(/:/g,'\\:').replace(/'/g,"\\'").replace(/,/g,'\\,');
   return `subtitles='${escaped}'`;
 }
+export function validateMediaMetadata(
+  metadata:{width:number;height:number;codec:string;duration:number;audioCodec?:string;audioDuration?:number},
+  expected:{width:number;height:number},targetSeconds:number
+):string[]{
+  const reasons:string[]=[];
+  if(metadata.width!==expected.width||metadata.height!==expected.height)reasons.push('RESOLUTION_OR_ASPECT_MISMATCH');
+  if(metadata.codec!=='h264')reasons.push('VIDEO_CODEC_NOT_H264');
+  if(!metadata.audioCodec)reasons.push('AUDIO_STREAM_MISSING');
+  else if(metadata.audioCodec!=='aac')reasons.push('AUDIO_CODEC_NOT_AAC');
+  if(metadata.duration<1||Math.abs(metadata.duration-targetSeconds)>Math.max(3,targetSeconds*0.25))reasons.push('VIDEO_DURATION_OUT_OF_RANGE');
+  if(metadata.audioDuration===undefined||metadata.audioDuration<1||Math.abs(metadata.audioDuration-metadata.duration)>1.25)reasons.push('AUDIO_VIDEO_SYNC_MISMATCH');
+  return reasons;
+}
+
 async function probe(file:string,signal:AbortSignal){
   let output='';
   await new Promise<void>((resolve,reject)=>{
-    const child=spawn('ffprobe',['-v','error','-select_streams','v:0','-show_entries','stream=width,height,codec_name','-show_entries','format=duration','-of','json',file],{stdio:['ignore','pipe','pipe']});
+    const child=spawn('ffprobe',['-v','error','-show_entries','stream=codec_type,width,height,codec_name,duration','-show_entries','format=duration','-of','json',file],{stdio:['ignore','pipe','pipe']});
     let err='';
     const timer=setTimeout(()=>child.kill('SIGKILL'),20000);
     const abort=()=>child.kill('SIGTERM');
@@ -70,9 +84,15 @@ async function probe(file:string,signal:AbortSignal){
     });
   });
   const data=JSON.parse(output);
-  const stream=data.streams?.[0];
-  if(!stream)throw new Error('VIDEO_STREAM_MISSING');
-  return {width:Number(stream.width),height:Number(stream.height),codec:String(stream.codec_name),duration:Number(data.format?.duration||0)};
+  const video=data.streams?.find((stream:any)=>stream.codec_type==='video');
+  const audio=data.streams?.find((stream:any)=>stream.codec_type==='audio');
+  if(!video)throw new Error('VIDEO_STREAM_MISSING');
+  return {
+    width:Number(video.width),height:Number(video.height),codec:String(video.codec_name),
+    duration:Number(video.duration||data.format?.duration||0),
+    audioCodec:audio?String(audio.codec_name):undefined,
+    audioDuration:audio?Number(audio.duration||data.format?.duration||0):undefined
+  };
 }
 
 export async function runMediaFactory(input:MediaJobInput):Promise<MediaJobResult>{
@@ -125,10 +145,7 @@ export async function runMediaFactory(input:MediaJobInput):Promise<MediaJobResul
       adapters.review.copyright(videoPath,signal)
     ]);
     const file=await stat(videoPath);
-    reasons=[];
-    if(metadata.width!==dimensions.width||metadata.height!==dimensions.height)reasons.push('RESOLUTION_OR_ASPECT_MISMATCH');
-    if(metadata.codec!=='h264')reasons.push('VIDEO_CODEC_NOT_H264');
-    if(metadata.duration<1)reasons.push('VIDEO_DURATION_INVALID');
+    reasons=validateMediaMetadata(metadata,dimensions,Math.max(5,Math.min(180,input.seconds)));
     if(file.size===0)reasons.push('EMPTY_VIDEO_FILE');
     if(!policy.passed)reasons.push(...policy.reasons);
     if(!copyright.cleared)reasons.push('COPYRIGHT_NOT_CLEARED:'+copyright.basis);
