@@ -1,0 +1,168 @@
+import type {PgPool,QueueTask} from './postgresQueue.ts';
+import {withTenant} from '../db/postgres/tenant.ts';
+
+export interface BudgetRequest {
+  tenantId:string;taskId?:string|null;idempotencyKey:string;
+  estimatedCostMicros:number;estimatedTokens:number;
+}
+export async function reserveTenantBudget(pool:PgPool,input:BudgetRequest){
+  return withTenant(pool,{tenantId:input.tenantId},async client=>{
+    const tenant=await client.query<{daily_spend_cap_micros:string;daily_token_cap:string}>(
+      'SELECT daily_spend_cap_micros,daily_token_cap FROM tenants WHERE id=$1 FOR UPDATE',[input.tenantId]
+    );
+    if(!tenant.rows[0])throw new Error('TENANT_NOT_FOUND');
+    const [spent,reserved]=await Promise.all([
+      client.query<{cost:string;tokens:string}>(
+        "SELECT COALESCE(sum(cost_micros),0)::text AS cost,COALESCE(sum(tokens_in+tokens_out),0)::text AS tokens FROM spend_ledger WHERE tenant_id=$1 AND recorded_at>=date_trunc('day',now()) AND status='settled'",
+        [input.tenantId]),
+      client.query<{cost:string;tokens:string}>(
+        "SELECT COALESCE(sum(reserved_cost_micros),0)::text AS cost,COALESCE(sum(reserved_tokens),0)::text AS tokens FROM budget_reservations WHERE tenant_id=$1 AND created_at>=date_trunc('day',now()) AND state='reserved'",
+        [input.tenantId])
+    ]);
+    const spend=Number(spent.rows[0]?.cost||0)+Number(reserved.rows[0]?.cost||0);
+    const tokens=Number(spent.rows[0]?.tokens||0)+Number(reserved.rows[0]?.tokens||0);
+    if(spend+input.estimatedCostMicros>Number(tenant.rows[0].daily_spend_cap_micros))
+      throw new Error('TENANT_DAILY_SPEND_BUDGET_EXCEEDED');
+    if(tokens+input.estimatedTokens>Number(tenant.rows[0].daily_token_cap))
+      throw new Error('TENANT_DAILY_TOKEN_BUDGET_EXCEEDED');
+    const result=await client.query(
+      `INSERT INTO budget_reservations(tenant_id,task_id,idempotency_key,reserved_cost_micros,reserved_tokens)
+       VALUES($1,$2,$3,$4,$5)
+       ON CONFLICT(tenant_id,idempotency_key) DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key
+       RETURNING id,state`,
+      [input.tenantId,input.taskId||null,input.idempotencyKey,input.estimatedCostMicros,input.estimatedTokens]
+    );
+    return result.rows[0];
+  });
+}
+
+export async function settleTenantBudget(pool:PgPool,input:{
+  tenantId:string;provider:string;model:string;idempotencyKey:string;
+  tokensIn:number;tokensOut:number;costMicros:number;taskId?:string|null;
+}){
+  return withTenant(pool,{tenantId:input.tenantId},async client=>{
+    const reservation=await client.query(
+      "UPDATE budget_reservations SET state='settled',updated_at=now() WHERE tenant_id=$1 AND idempotency_key=$2 AND state='reserved' RETURNING id",
+      [input.tenantId,input.idempotencyKey]
+    );
+    if(reservation.rowCount!==1)throw new Error('BUDGET_RESERVATION_NOT_FOUND_OR_ALREADY_SETTLED');
+    await client.query(
+      `INSERT INTO spend_ledger(tenant_id,provider,model,task_id,idempotency_key,tokens_in,tokens_out,cost_micros,status)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,'settled')
+       ON CONFLICT(tenant_id,idempotency_key) DO NOTHING`,
+      [input.tenantId,input.provider,input.model,input.taskId||null,input.idempotencyKey,
+       Math.max(0,input.tokensIn),Math.max(0,input.tokensOut),Math.max(0,input.costMicros)]
+    );
+  });
+}
+
+export async function releaseTenantBudget(pool:PgPool,tenantId:string,idempotencyKey:string){
+  return withTenant(pool,{tenantId},async client=>{
+    await client.query(
+      "UPDATE budget_reservations SET state='released',updated_at=now() WHERE tenant_id=$1 AND idempotency_key=$2 AND state='reserved'",
+      [tenantId,idempotencyKey]
+    );
+  });
+}
+
+export async function claimTenantTask(
+  pool:PgPool,tenantId:string,workerId:string,leaseSeconds=90
+):Promise<QueueTask|null>{
+  return withTenant(pool,{tenantId},async client=>{
+    const tenant=await client.query<{max_concurrency:number}>(
+      'SELECT max_concurrency FROM tenants WHERE id=$1 AND status=\'active\' FOR UPDATE',[tenantId]
+    );
+    if(!tenant.rows[0])return null;
+    const active=await client.query<{count:string}>(
+      "SELECT count(*)::text AS count FROM tasks WHERE tenant_id=$1 AND state IN ('leased','running')",
+      [tenantId]
+    );
+    if(Number(active.rows[0]?.count||0)>=tenant.rows[0].max_concurrency)return null;
+    const selected=await client.query<QueueTask>(
+      "SELECT id,owner_id,department,kind,title,prompt,priority,attempt,max_attempts,checkpoint FROM tasks WHERE tenant_id=$1 AND state IN ('queued','retry_wait') AND available_at<=now() ORDER BY priority DESC,created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED",
+      [tenantId]
+    );
+    const task=selected.rows[0];
+    if(!task)return null;
+    const updated=await client.query(
+      "UPDATE tasks SET state='leased',lease_owner=$1,lease_until=now()+($2*interval '1 second'),attempt=attempt+1,updated_at=now() WHERE tenant_id=$3 AND id=$4 AND state IN ('queued','retry_wait')",
+      [workerId,Math.max(15,Math.min(600,leaseSeconds)),tenantId,task.id]
+    );
+    if(updated.rowCount!==1)throw new Error('ATOMIC_CLAIM_LOST');
+    return {...task,attempt:task.attempt+1};
+  });
+}
+
+export async function completeTenantTask(
+  pool:PgPool,tenantId:string,taskId:string,workerId:string,result:Record<string,unknown>
+){
+  return withTenant(pool,{tenantId},async client=>{
+    const updated=await client.query(
+      "UPDATE tasks SET state='succeeded',result=$1::jsonb,lease_owner=NULL,lease_until=NULL,updated_at=now() WHERE tenant_id=$2 AND id=$3 AND lease_owner=$4 AND state IN ('leased','running') AND lease_until>now()",
+      [JSON.stringify(result),tenantId,taskId,workerId]
+    );
+    if(updated.rowCount!==1)throw new Error('LEASE_LOST');
+  });
+}
+
+export async function failTenantTask(
+  pool:PgPool,tenantId:string,task:QueueTask,workerId:string,error:string
+){
+  return withTenant(pool,{tenantId},async client=>{
+    const dead=task.attempt>=task.max_attempts;
+    const delayMs=Math.min(6*60*60_000,1000*2**Math.max(0,task.attempt-1));
+    const updated=await client.query(
+      "UPDATE tasks SET state=$1,available_at=CASE WHEN $1='retry_wait' THEN now()+($2*interval '1 millisecond') ELSE now() END,last_error=$3,lease_owner=NULL,lease_until=NULL,updated_at=now() WHERE tenant_id=$4 AND id=$5 AND lease_owner=$6 AND state IN ('leased','running') AND lease_until>now()",
+      [dead?'dead_letter':'retry_wait',delayMs,error.slice(0,2000),tenantId,task.id,workerId]
+    );
+    if(updated.rowCount!==1)throw new Error('LEASE_LOST');
+    if(dead){
+      await client.query(
+        "INSERT INTO dead_letter_queue(tenant_id,task_id,attempts,error) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,task_id) DO UPDATE SET attempts=EXCLUDED.attempts,error=EXCLUDED.error,failed_at=now()",
+        [tenantId,task.id,task.attempt,error.slice(0,2000)]
+      );
+    }
+  });
+}
+
+export async function providerCircuitAllows(pool:PgPool,tenantId:string,provider:string):Promise<boolean>{
+  return withTenant(pool,{tenantId},async client=>{
+    const r=await client.query<{state:string;opened_until:string|null}>(
+      'SELECT state,opened_until FROM provider_circuit_breakers WHERE tenant_id=$1 AND provider=$2',
+      [tenantId,provider]
+    );
+    if(!r.rows[0]||r.rows[0].state==='closed')return true;
+    if(r.rows[0].state==='open'&&r.rows[0].opened_until&&Date.parse(r.rows[0].opened_until)<=Date.now()){
+      await client.query(
+        "UPDATE provider_circuit_breakers SET state='half_open',updated_at=now() WHERE tenant_id=$1 AND provider=$2 AND state='open'",
+        [tenantId,provider]
+      );
+      return true;
+    }
+    return r.rows[0].state==='half_open';
+  });
+}
+
+export async function recordProviderOutcome(
+  pool:PgPool,tenantId:string,provider:string,success:boolean,error?:string
+){
+  return withTenant(pool,{tenantId},async client=>{
+    if(success){
+      await client.query(
+        "INSERT INTO provider_circuit_breakers(tenant_id,provider,state,failure_count,opened_until) VALUES($1,$2,'closed',0,NULL) ON CONFLICT(tenant_id,provider) DO UPDATE SET state='closed',failure_count=0,opened_until=NULL,last_error=NULL,updated_at=now()",
+        [tenantId,provider]
+      );
+    }else{
+      await client.query(
+        `INSERT INTO provider_circuit_breakers(tenant_id,provider,state,failure_count,opened_until,last_error)
+         VALUES($1,$2,'closed',1,NULL,$3)
+         ON CONFLICT(tenant_id,provider) DO UPDATE SET
+           failure_count=provider_circuit_breakers.failure_count+1,
+           state=CASE WHEN provider_circuit_breakers.failure_count+1>=5 THEN 'open' ELSE provider_circuit_breakers.state END,
+           opened_until=CASE WHEN provider_circuit_breakers.failure_count+1>=5 THEN now()+interval '60 seconds' ELSE provider_circuit_breakers.opened_until END,
+           last_error=EXCLUDED.last_error,updated_at=now()`,
+        [tenantId,provider,(error||'provider failure').slice(0,1000)]
+      );
+    }
+  });
+}
