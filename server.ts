@@ -17,6 +17,7 @@ import { agentRoutes } from './server/routes/agentRoutes.ts';
 import { internalCronRoutes } from './server/routes/internalCronRoutes.ts';
 import { attachLiveVoiceWebSocket } from './server/liveVoiceWs.ts';
 import { healthRoutes } from './server/routes/healthRoutes.ts';
+import { socialRoutes } from './server/routes/socialRoutes.ts';
 
 async function startServer() {
   const app = express();
@@ -43,6 +44,7 @@ async function startServer() {
   }
 
   app.use('/api', healthRoutes);
+  app.use('/api', socialRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api', aiRoutes);
   app.use('/api', unifiedChatRoutes);
