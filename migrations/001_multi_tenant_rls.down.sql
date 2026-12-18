@@ -26,6 +26,7 @@ DROP TABLE IF EXISTS social_posts;
 DROP TABLE IF EXISTS spend_ledger;
 DROP TABLE IF EXISTS provider_circuit_breakers;
 DROP TABLE IF EXISTS budget_reservations;
+DROP TABLE IF EXISTS builder_projects;
 DROP TABLE IF EXISTS publications;
 
 ALTER TABLE dead_letter_queue DROP CONSTRAINT IF EXISTS dead_letter_tenant_task_fk;
