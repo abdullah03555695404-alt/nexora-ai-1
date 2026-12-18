@@ -1,16 +1,68 @@
 import {Router} from 'express';
 import type {Response} from 'express';
 import {requireAuth,requireAdmin,type AuthedRequest} from '../middleware/auth.ts';
-import {createTask,dailyCount,addDailyCount,listTasks,getTask,eventList,metrics,workerList} from '../agents/agentStore.ts';
+import {
+  createTask,dailyCount,listTasks,getTask,eventList,metrics,workerList,dispatch,hrStatus
+} from '../agents/agentHr.ts';
 import {DEFAULT_AGENT_POLICY} from '../agents/agentTypes.ts';
-import {dispatch,hrStatus} from '../agents/agentHr.ts';
+
 export const agentRoutes=Router();
 const kinds=new Set(['research','code','image','website','app']);
 agentRoutes.use(requireAuth);
-agentRoutes.post('/agents/tasks',(req:AuthedRequest,res:Response)=>{const owner=req.auth!.user!.id;const {kind,title,prompt,payload,priority}=req.body||{};if(!kinds.has(kind)||typeof prompt!=='string'||!prompt.trim()||prompt.length>20000){res.status(400).json({error:'Valid kind and prompt (1–20000 chars) required.'});return;}if(dailyCount(owner)>=DEFAULT_AGENT_POLICY.dailyTaskBudget){res.status(429).json({error:'Daily task budget reached; no provider request started.'});return;}const task=createTask({ownerId:owner,kind,title:typeof title==='string'?title.slice(0,160):kind+' task',prompt:prompt.trim(),payload:payload&&typeof payload==='object'?payload:{},priority:Number(priority)||0,maxAttempts:DEFAULT_AGENT_POLICY.maxAttempts});addDailyCount(owner);res.status(201).json({task});});
-agentRoutes.get('/agents/tasks',(req:AuthedRequest,res:Response)=>res.json({tasks:listTasks(req.auth!.user!.id,Number(req.query.limit)||30)}));
-agentRoutes.get('/agents/tasks/:id',(req:AuthedRequest,res:Response)=>{const task=getTask(req.params.id,req.auth!.user!.id);if(!task){res.status(404).json({error:'Task not found'});return;}res.json({task,events:eventList(task.id)});});
-agentRoutes.post('/agents/dispatch',async(req:AuthedRequest,res:Response)=>res.json({success:true,...await dispatch(req.auth!.user!.id)}));
-agentRoutes.get('/agents/hr/status',requireAdmin,(_req,res)=>res.json({workforce:hrStatus(),workers:workerList(),providerMetrics:metrics()}));
-agentRoutes.get('/agents/hr/audit',requireAdmin,(req,res)=>res.json({events:eventList(typeof req.query.taskId==='string'?req.query.taskId:undefined)}));
-agentRoutes.post('/agents/hr/dispatch',requireAdmin,async(req:AuthedRequest,res:Response)=>res.json({success:true,...await dispatch(req.auth!.user!.id)}));
+
+agentRoutes.post('/agents/tasks',async(req:AuthedRequest,res:Response)=>{
+  try{
+    const owner=req.auth!.user!.id;
+    const {kind,title,prompt,payload,priority}=req.body||{};
+    if(!kinds.has(kind)||typeof prompt!=='string'||!prompt.trim()||prompt.length>20000){
+      res.status(400).json({error:'Valid kind and prompt (1–20000 chars) required.'});
+      return;
+    }
+    if(await dailyCount(owner)>=DEFAULT_AGENT_POLICY.dailyTaskBudget){
+      res.status(429).json({error:'Daily task budget reached; no provider request started.'});
+      return;
+    }
+    const task=await createTask({
+      ownerId:owner,kind,title:typeof title==='string'?title.slice(0,160):kind+' task',
+      prompt:prompt.trim(),payload:payload&&typeof payload==='object'?payload:{},
+      priority:Number(priority)||0,maxAttempts:DEFAULT_AGENT_POLICY.maxAttempts
+    });
+    res.status(201).json({task});
+  }catch(error){
+    const message=error instanceof Error?error.message:'Task creation failed';
+    res.status(message==='TENANT_MEMBERSHIP_REQUIRED'?403:503).json({error:message});
+  }
+});
+
+agentRoutes.get('/agents/tasks',async(req:AuthedRequest,res:Response)=>{
+  try{res.json({tasks:await listTasks(req.auth!.user!.id,Number(req.query.limit)||30)});}
+  catch(error){res.status(503).json({error:error instanceof Error?error.message:'Task listing failed'});}
+});
+agentRoutes.get('/agents/tasks/:id',async(req:AuthedRequest,res:Response)=>{
+  try{
+    const owner=req.auth!.user!.id;
+    const task=await getTask(req.params.id,owner);
+    if(!task){res.status(404).json({error:'Task not found'});return;}
+    res.json({task,events:await eventList(owner,task.id)});
+  }catch(error){res.status(503).json({error:error instanceof Error?error.message:'Task lookup failed'});}
+});
+agentRoutes.post('/agents/dispatch',async(req:AuthedRequest,res:Response)=>{
+  try{res.json({success:true,...await dispatch(req.auth!.user!.id)});}
+  catch(error){res.status(503).json({error:error instanceof Error?error.message:'Dispatch failed'});}
+});
+agentRoutes.get('/agents/hr/status',requireAdmin,async(req:AuthedRequest,res:Response)=>{
+  try{
+    const owner=req.auth!.user!.id;
+    res.json({workforce:await hrStatus(owner),workers:await workerList(owner),providerMetrics:await metrics(owner)});
+  }catch(error){res.status(503).json({error:error instanceof Error?error.message:'HR status unavailable'});}
+});
+agentRoutes.get('/agents/hr/audit',requireAdmin,async(req:AuthedRequest,res:Response)=>{
+  try{
+    const taskId=typeof req.query.taskId==='string'?req.query.taskId:undefined;
+    res.json({events:await eventList(req.auth!.user!.id,taskId)});
+  }catch(error){res.status(503).json({error:error instanceof Error?error.message:'HR audit unavailable'});}
+});
+agentRoutes.post('/agents/hr/dispatch',requireAdmin,async(req:AuthedRequest,res:Response)=>{
+  try{res.json({success:true,...await dispatch(req.auth!.user!.id)});}
+  catch(error){res.status(503).json({error:error instanceof Error?error.message:'HR dispatch failed'});}
+});
