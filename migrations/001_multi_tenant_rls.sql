@@ -52,6 +52,18 @@ ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_tenant_fk FOREIGN KEY(tenant_id
 ALTER TABLE provider_usage ADD CONSTRAINT provider_usage_tenant_fk FOREIGN KEY(tenant_id) REFERENCES tenants(id);
 ALTER TABLE worker_leases ADD CONSTRAINT worker_leases_tenant_fk FOREIGN KEY(tenant_id) REFERENCES tenants(id);
 
+ALTER TABLE dead_letter_queue ADD COLUMN IF NOT EXISTS tenant_id uuid;
+UPDATE dead_letter_queue d
+SET tenant_id=t.tenant_id
+FROM tasks t
+WHERE d.task_id=t.id AND d.tenant_id IS NULL;
+ALTER TABLE dead_letter_queue ALTER COLUMN tenant_id SET NOT NULL;
+ALTER TABLE dead_letter_queue ADD CONSTRAINT dead_letter_tenant_fk FOREIGN KEY(tenant_id) REFERENCES tenants(id);
+ALTER TABLE dead_letter_queue DROP CONSTRAINT IF EXISTS dead_letter_queue_task_id_key;
+ALTER TABLE dead_letter_queue ADD CONSTRAINT dead_letter_tenant_task_uq UNIQUE(tenant_id,task_id);
+ALTER TABLE dead_letter_queue ADD CONSTRAINT dead_letter_tenant_task_fk
+  FOREIGN KEY(tenant_id,task_id) REFERENCES tasks(tenant_id,id);
+
 -- Tenant-scoped unique keys. Keep globally unique UUID primary keys as stable identifiers.
 ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_idempotency_key_key;
 ALTER TABLE tasks ADD CONSTRAINT tasks_tenant_idempotency_uq UNIQUE(tenant_id,idempotency_key);
@@ -60,6 +72,14 @@ DROP INDEX IF EXISTS agents_provider_name_uidx;
 ALTER TABLE agents ADD CONSTRAINT agents_tenant_provider_name_uq UNIQUE(tenant_id,provider,name);
 ALTER TABLE tool_registry DROP CONSTRAINT IF EXISTS tool_registry_name_key;
 ALTER TABLE tool_registry ADD CONSTRAINT tool_registry_tenant_name_uq UNIQUE(tenant_id,name);
+ALTER TABLE tasks ADD CONSTRAINT tasks_tenant_id_uq UNIQUE(tenant_id,id);
+ALTER TABLE agents ADD CONSTRAINT agents_tenant_id_uq UNIQUE(tenant_id,id);
+ALTER TABLE tool_registry ADD CONSTRAINT tool_registry_tenant_id_uq UNIQUE(tenant_id,id);
+
+-- Replace the old agent-only FK with a tenant-aware reference.
+ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_assigned_agent_id_fkey;
+ALTER TABLE tasks ADD CONSTRAINT tasks_tenant_agent_fk
+  FOREIGN KEY(tenant_id,assigned_agent_id) REFERENCES agents(tenant_id,id);
 
 -- Tenant-owned worker leases: worker ids are unique only inside a tenant.
 ALTER TABLE worker_leases DROP CONSTRAINT IF EXISTS worker_leases_pkey;
@@ -137,11 +157,6 @@ CREATE TABLE IF NOT EXISTS spend_ledger (
   FOREIGN KEY(tenant_id,task_id) REFERENCES tasks(tenant_id,id)
 );
 
--- Add tenant-scoped candidate/media references while retaining UUID primary keys.
-ALTER TABLE tasks ADD CONSTRAINT tasks_tenant_id_uq UNIQUE(tenant_id,id);
-ALTER TABLE agents ADD CONSTRAINT agents_tenant_id_uq UNIQUE(tenant_id,id);
-ALTER TABLE tool_registry ADD CONSTRAINT tool_registry_tenant_id_uq UNIQUE(tenant_id,id);
-
 CREATE INDEX IF NOT EXISTS tasks_tenant_claim_idx
   ON tasks(tenant_id,state,available_at,priority DESC,created_at);
 CREATE INDEX IF NOT EXISTS agents_tenant_state_idx ON agents(tenant_id,state);
@@ -155,14 +170,19 @@ DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY[
-    'tenants','agents','tasks','tool_registry','daily_reports',
-    'audit_logs','provider_usage','worker_leases','publications',
-    'media_jobs','social_posts','spend_ledger'
+    'agents','tasks','tool_registry','daily_reports','audit_logs',
+    'provider_usage','worker_leases','dead_letter_queue','publications','media_jobs',
+    'social_posts','spend_ledger'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',t);
     EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (tenant_id = NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)',t);
   END LOOP;
+  ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE tenants FORCE ROW LEVEL SECURITY;
+  CREATE POLICY tenant_isolation ON tenants
+    USING (id = NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+    WITH CHECK (id = NULLIF(current_setting('app.tenant_id',true),'')::uuid);
 END $$;
 
 COMMIT;
