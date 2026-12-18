@@ -16,6 +16,7 @@ import { autonomousRoutes } from './server/routes/autonomousRoutes.ts';
 import { agentRoutes } from './server/routes/agentRoutes.ts';
 import { internalCronRoutes } from './server/routes/internalCronRoutes.ts';
 import { attachLiveVoiceWebSocket } from './server/liveVoiceWs.ts';
+import { healthRoutes } from './server/routes/healthRoutes.ts';
 
 async function startServer() {
   const app = express();
@@ -41,6 +42,7 @@ async function startServer() {
     app.use('/vendor/ffmpeg/core', express.static(ffmpegCoreDir));
   }
 
+  app.use('/api', healthRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api', aiRoutes);
   app.use('/api', unifiedChatRoutes);
