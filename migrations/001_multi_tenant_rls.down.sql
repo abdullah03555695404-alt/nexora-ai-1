@@ -65,6 +65,16 @@ ALTER TABLE worker_leases ADD CONSTRAINT worker_leases_pkey PRIMARY KEY(worker_i
 
 ALTER TABLE tasks DROP COLUMN IF EXISTS tenant_id;
 ALTER TABLE agents DROP COLUMN IF EXISTS tenant_id;
+ALTER TABLE agents DROP COLUMN IF EXISTS speed_score;
+ALTER TABLE agents DROP COLUMN IF EXISTS quality_score;
+ALTER TABLE agents DROP COLUMN IF EXISTS reliability_score;
+ALTER TABLE agents DROP COLUMN IF EXISTS senior_tier;
+ALTER TABLE agents DROP COLUMN IF EXISTS benchmark_version;
+ALTER TABLE agents DROP COLUMN IF EXISTS verified_sample_count;
+ALTER TABLE agents DROP COLUMN IF EXISTS median_latency_ms;
+ALTER TABLE agents DROP COLUMN IF EXISTS p95_latency_ms;
+ALTER TABLE agents DROP COLUMN IF EXISTS fail_rate;
+ALTER TABLE agents DROP COLUMN IF EXISTS cost_per_success_micros;
 ALTER TABLE tool_registry DROP COLUMN IF EXISTS tenant_id;
 ALTER TABLE daily_reports DROP COLUMN IF EXISTS tenant_id;
 ALTER TABLE audit_logs DROP COLUMN IF EXISTS tenant_id;
