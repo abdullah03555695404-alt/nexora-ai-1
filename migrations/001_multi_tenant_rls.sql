@@ -33,6 +33,16 @@ CREATE INDEX IF NOT EXISTS tenant_memberships_tenant_idx ON tenant_memberships(t
 
 -- Existing tenant-owned records are preserved and assigned to legacy-default.
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS tenant_id uuid;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS speed_score numeric(5,4);
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS quality_score numeric(5,4);
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS reliability_score numeric(5,4);
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS senior_tier boolean NOT NULL DEFAULT false;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS benchmark_version text;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS verified_sample_count integer NOT NULL DEFAULT 0;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS median_latency_ms integer;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS p95_latency_ms integer;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS fail_rate numeric(5,4);
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS cost_per_success_micros bigint;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS tenant_id uuid;
 ALTER TABLE tool_registry ADD COLUMN IF NOT EXISTS tenant_id uuid;
 ALTER TABLE daily_reports ADD COLUMN IF NOT EXISTS tenant_id uuid;
