@@ -158,6 +158,8 @@ CREATE TABLE IF NOT EXISTS media_jobs (
   output jsonb,
   attempts integer NOT NULL DEFAULT 0,
   max_attempts integer NOT NULL DEFAULT 3,
+  lease_owner text,
+  lease_until timestamptz,
   available_at timestamptz NOT NULL DEFAULT now(),
   last_error text,
   created_at timestamptz NOT NULL DEFAULT now(),
