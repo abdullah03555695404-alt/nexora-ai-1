@@ -47,3 +47,85 @@ export async function processOneTask(pool:PgPool,handlers:TaskHandlers,options:Q
   }
   return true;
 }
+
+import {
+  checkpointTenantTask,completeTenantTask,extendTenantLease,failTenantTask
+} from '../agents/tenantQueue.ts';
+
+export interface FairTenantClaim {
+  tenantId:string;
+  task:QueueTask;
+}
+export type FairTenantClaimNext=()=>Promise<FairTenantClaim|null>;
+
+/** Tenant-aware worker path. Handler code must honor context.signal. */
+export async function processOneFairTenantTask(
+  pool:PgPool,
+  handlers:TaskHandlers,
+  options:QueueWorkerOptions,
+  claimNext:FairTenantClaimNext,
+  signal:AbortSignal
+):Promise<boolean>{
+  if(signal.aborted)return false;
+  const claimed=await claimNext();
+  if(!claimed)return false;
+  const {tenantId,task}=claimed;
+  const workerId=options.workerId;
+  const handler=handlers[task.kind];
+  if(!handler){
+    await failTenantTask(pool,tenantId,task,workerId,`No handler for task kind: ${task.kind}`);
+    return true;
+  }
+  const leaseSeconds=options.leaseSeconds??90;
+  const heartbeatMs=options.heartbeatMs??30000;
+  const timeoutMs=Math.max(1000,Math.min(600000,Number(process.env.NEXORA_TASK_TIMEOUT_MS)||120000));
+  const controller=new AbortController();
+  let leaseError:Error|undefined;
+  const abort=()=>controller.abort(signal.reason);
+  signal.addEventListener('abort',abort,{once:true});
+  const heartbeat=setInterval(()=>{
+    void extendTenantLease(pool,tenantId,task.id,workerId,leaseSeconds)
+      .catch(error=>{
+        leaseError=error instanceof Error?error:new Error('LEASE_LOST');
+        controller.abort(leaseError);
+      });
+  },heartbeatMs);
+  try{
+    await checkpointTenantTask(pool,tenantId,task.id,workerId,{
+      phase:'started',startedAt:new Date().toISOString(),resume:task.checkpoint
+    });
+    let timeout:ReturnType<typeof setTimeout>|undefined;
+    const work=handler(task,{
+      workerId,signal:controller.signal,
+      checkpoint:data=>checkpointTenantTask(pool,tenantId,task.id,workerId,{
+        ...data,checkpointedAt:new Date().toISOString()
+      })
+    });
+    const timed= new Promise<never>((_,reject)=>{
+      timeout=setTimeout(()=>{
+        controller.abort(new Error('TASK_TIMEOUT'));
+        reject(new Error('TASK_TIMEOUT'));
+      },timeoutMs);
+    });
+    try{
+      const result=await Promise.race([work,timed]);
+      if(leaseError)throw leaseError;
+      if(signal.aborted)throw new Error('WORKER_ABORTED');
+      await completeTenantTask(pool,tenantId,task.id,workerId,result);
+    }finally{
+      if(timeout)clearTimeout(timeout);
+    }
+  }catch(error){
+    const message=error instanceof Error?error.message:String(error);
+    if(message!=='LEASE_LOST'&&leaseError?.message!=='LEASE_LOST'){
+      try{await failTenantTask(pool,tenantId,task,workerId,message);}
+      catch(failError){
+        if(!(failError instanceof Error&&failError.message==='LEASE_LOST'))throw failError;
+      }
+    }
+  }finally{
+    clearInterval(heartbeat);
+    signal.removeEventListener('abort',abort);
+  }
+  return true;
+}
