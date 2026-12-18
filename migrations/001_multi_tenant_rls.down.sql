@@ -32,6 +32,8 @@ ALTER TABLE dead_letter_queue DROP CONSTRAINT IF EXISTS dead_letter_tenant_task_
 ALTER TABLE dead_letter_queue DROP CONSTRAINT IF EXISTS dead_letter_tenant_task_uq;
 ALTER TABLE dead_letter_queue DROP CONSTRAINT IF EXISTS dead_letter_tenant_fk;
 ALTER TABLE dead_letter_queue DROP COLUMN IF EXISTS tenant_id;
+ALTER TABLE dead_letter_queue ADD CONSTRAINT dead_letter_queue_task_id_fkey
+  FOREIGN KEY(task_id) REFERENCES tasks(id);
 
 ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_tenant_agent_fk;
 ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_tenant_idempotency_uq;
@@ -75,6 +77,8 @@ END $$;
 ALTER TABLE tasks ADD CONSTRAINT tasks_idempotency_key_key UNIQUE(idempotency_key);
 CREATE UNIQUE INDEX agents_provider_name_uidx ON agents(provider,name);
 ALTER TABLE tool_registry ADD CONSTRAINT tool_registry_name_key UNIQUE(name);
+ALTER TABLE tasks ADD CONSTRAINT tasks_assigned_agent_id_fkey
+  FOREIGN KEY(assigned_agent_id) REFERENCES agents(id);
 
 DROP TABLE IF EXISTS tenant_memberships;
 DROP TABLE IF EXISTS tenants;
