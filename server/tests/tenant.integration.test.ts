@@ -106,7 +106,14 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
       await withTenant(pool,{tenantId:tenantB},async client=>{
         await client.query('DELETE FROM tasks WHERE tenant_id=$1',[tenantB]);
       });
-      await pool.query('DELETE FROM tenant_memberships WHERE user_id=ANY($1::text[])',[[ownerA,ownerB]]);
+      const control=await pool.connect();
+      try{
+        await control.query('BEGIN');
+        await control.query("SELECT set_config('app.worker_control','true',true)");
+        await control.query('DELETE FROM tenant_memberships WHERE user_id=ANY($1::text[])',[[ownerA,ownerB]]);
+        await control.query('COMMIT');
+      }catch(error){await control.query('ROLLBACK');throw error;}
+      finally{control.release();}
       await withTenant(pool,{tenantId:tenantA},client=>client.query('DELETE FROM tenants WHERE id=$1',[tenantA]));
       await withTenant(pool,{tenantId:tenantB},client=>client.query('DELETE FROM tenants WHERE id=$1',[tenantB]));
       await closePostgresPool();
