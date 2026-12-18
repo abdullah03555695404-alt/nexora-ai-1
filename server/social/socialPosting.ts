@@ -72,7 +72,7 @@ export async function publishOneSocialPost(
   pool:PgPool,tenantId:string,adapters:SocialAdapters
 ){
   const post=await withTenant(pool,{tenantId},async client=>{
-    const r=await client.query(
+    const r=await client.query<{id:string;platform:SocialPlatform;content:Record<string,unknown>;attempts:number}>(
       `SELECT id,platform,content,attempts FROM social_posts
        WHERE tenant_id=$1 AND status='approved' AND available_at<=now()
        ORDER BY created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED`,
