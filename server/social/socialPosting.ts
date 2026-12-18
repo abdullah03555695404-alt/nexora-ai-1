@@ -11,6 +11,13 @@ export interface SocialPlatformAdapter {
 }
 export type SocialAdapters=Partial<Record<SocialPlatform,SocialPlatformAdapter>>;
 const PLATFORMS=new Set<SocialPlatform>(['youtube','tiktok','instagram','facebook','x']);
+const PUBLISHED_HOSTS:Record<SocialPlatform,string[]>={
+  youtube:['youtube.com','youtu.be'],
+  tiktok:['tiktok.com'],
+  instagram:['instagram.com'],
+  facebook:['facebook.com','fb.watch'],
+  x:['x.com','twitter.com']
+};
 const hash=(token:string)=>createHash('sha256').update(token).digest('hex');
 const retryDelay=(attempt:number)=>Math.min(6*60*60_000,1000*30*2**Math.max(0,attempt-1));
 
@@ -94,7 +101,11 @@ export async function publishOneSocialPost(
       id:post.id,platform:post.platform as SocialPlatform,content:post.content
     });
     const url=new URL(receipt.url);
-    if(url.protocol!=='https:'||!(await adapter.verify(receipt.url)))
+    const host=url.hostname.toLowerCase();
+    const allowed=PUBLISHED_HOSTS[post.platform as SocialPlatform].some(
+      domain=>host===domain||host.endsWith('.'+domain)
+    );
+    if(url.protocol!=='https:'||!allowed||!(await adapter.verify(receipt.url)))
       throw new Error('PUBLISHED_URL_VERIFICATION_FAILED');
     await withTenant(pool,{tenantId},async client=>{
       const r=await client.query(
