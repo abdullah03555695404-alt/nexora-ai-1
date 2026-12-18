@@ -20,6 +20,9 @@ VALUES ('legacy-default','Legacy / default tenant')
 ON CONFLICT(slug) DO NOTHING;
 
 -- Control-plane ownership mapping; only the authenticated server may query this table.
+ALTER TABLE hr_daily_discovery ADD COLUMN IF NOT EXISTS senior_candidates integer NOT NULL DEFAULT 0 CHECK(senior_candidates BETWEEN 0 AND 60);
+ALTER TABLE hr_daily_discovery ADD COLUMN IF NOT EXISTS tool_candidates integer NOT NULL DEFAULT 0 CHECK(tool_candidates BETWEEN 0 AND 40);
+
 CREATE TABLE IF NOT EXISTS tenant_memberships (
   user_id text PRIMARY KEY,
   tenant_id uuid NOT NULL REFERENCES tenants(id),
