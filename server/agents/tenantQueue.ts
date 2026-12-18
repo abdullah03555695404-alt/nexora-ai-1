@@ -203,8 +203,13 @@ export async function recoverTenantLeases(pool:PgPool,tenantId:string,limit=100)
  */
 export function createFairTenantScheduler(pool:PgPool,workerId:string){
   let cursor=0;
+  let tenants:string[]=[];
+  let refreshedAt=0;
   return async function claimNext(leaseSeconds=90):Promise<{tenantId:string;task:QueueTask}|null>{
-    const tenants=await listTenantIdsForWorker(pool);
+    if(Date.now()-refreshedAt>30000){
+      tenants=await listTenantIdsForWorker(pool);
+      refreshedAt=Date.now();
+    }
     if(!tenants.length)return null;
     for(let offset=0;offset<tenants.length;offset++){
       const index=(cursor+offset)%tenants.length;
