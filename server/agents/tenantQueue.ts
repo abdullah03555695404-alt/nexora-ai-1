@@ -166,3 +166,55 @@ export async function recordProviderOutcome(
     }
   });
 }
+
+export async function recoverTenantLeases(pool:PgPool,tenantId:string,limit=100){
+  return withTenant(pool,{tenantId},async client=>{
+    const result=await client.query<{id:string;attempt:number;max_attempts:number;state:string}>(
+      `WITH expired AS (
+         SELECT id,attempt,max_attempts FROM tasks
+         WHERE tenant_id=$1 AND state IN ('leased','running') AND lease_until<=now()
+         ORDER BY lease_until ASC LIMIT $2 FOR UPDATE SKIP LOCKED
+       )
+       UPDATE tasks t SET
+         state=CASE WHEN e.attempt>=e.max_attempts THEN 'dead_letter' ELSE 'retry_wait' END,
+         available_at=CASE WHEN e.attempt>=e.max_attempts THEN now()
+           ELSE now()+(LEAST(3600,POWER(2,GREATEST(0,e.attempt-1)))::int*interval '1 second') END,
+         lease_owner=NULL,lease_until=NULL,last_error='Worker lease expired.',updated_at=now()
+       FROM expired e
+       WHERE t.tenant_id=$1 AND t.id=e.id
+       RETURNING t.id,t.attempt,t.max_attempts,t.state`,
+      [tenantId,Math.max(1,Math.min(1000,limit))]
+    );
+    for(const task of result.rows){
+      if(task.state==='dead_letter'){
+        await client.query(
+          "INSERT INTO dead_letter_queue(tenant_id,task_id,attempts,error) VALUES($1,$2,$3,'Worker lease expired.') ON CONFLICT(tenant_id,task_id) DO UPDATE SET attempts=EXCLUDED.attempts,error=EXCLUDED.error,failed_at=now()",
+          [tenantId,task.id,task.attempt]
+        );
+      }
+    }
+    return {recovered:result.rows.length,deadLettered:result.rows.filter(x=>x.state==='dead_letter').length};
+  });
+}
+
+/** In-process round-robin scheduler; each tenant claim is still RLS-scoped.
+ * A persistent worker process should retain this instance between polls.
+ */
+export function createFairTenantScheduler(pool:PgPool,workerId:string){
+  let cursor=0;
+  return async function claimNext(leaseSeconds=90):Promise<{tenantId:string;task:QueueTask}|null>{
+    const membership=await pool.query<{tenant_id:string}>(
+      'SELECT DISTINCT tenant_id FROM tenant_memberships ORDER BY tenant_id'
+    );
+    const tenants=membership.rows.map(row=>row.tenant_id);
+    if(!tenants.length)return null;
+    for(let offset=0;offset<tenants.length;offset++){
+      const index=(cursor+offset)%tenants.length;
+      const tenantId=tenants[index];
+      const task=await claimTenantTask(pool,tenantId,workerId,leaseSeconds);
+      if(task){cursor=(index+1)%tenants.length;return {tenantId,task};}
+    }
+    cursor=(cursor+1)%tenants.length;
+    return null;
+  };
+}
