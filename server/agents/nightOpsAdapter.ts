@@ -50,7 +50,7 @@ export function createNightOps(services:NightOpsServices):NightOps {
     },
     async discoverSeniorAgents(){
       if(!services.tenantId)return {status:'BLOCKED',reason:'Tenant identity is required before tenant-scoped senior recruitment.'};
-      return {status:'BLOCKED',reason:'Senior recruiter writes are not yet migrated to tenant-scoped transactions; no candidate was created.'};
+      return recruitSeniorAgents(services.pool,services.tenantId,services.seniorCatalog,services.seniorPolicy);
     },
     async discoverTools(){
       if(!services.tenantId||!services.toolCatalog)return {status:'BLOCKED',reason:'Tenant ID and configured ToolCatalog are required.'};
