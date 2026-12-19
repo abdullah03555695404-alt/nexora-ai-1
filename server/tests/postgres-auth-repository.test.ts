@@ -66,3 +66,36 @@ test('session remains discoverable after repository recreation (mock restart sim
   assert.equal(restored?.session.token_hash,created.tokenHash);
   assert.equal('password_hash' in (restored?.user||{}),false);
 });
+
+test('user and admin-config CRUD use parameterized PostgreSQL statements',async()=>{
+  const calls:Array<{sql:string;params:unknown[]}>= [];
+  const pool=mockPool((sql,params)=>{
+    calls.push({sql,params});
+    if(sql.startsWith('INSERT INTO users'))return {rows:[{id:'u2',email:'crud@example.invalid',name:'CRUD User',password_hash:'hash',role:'member',status:'active',daily_limit_override:null,created_at:'2026-01-01T00:00:00Z'}],rowCount:1};
+    if(sql.startsWith('SELECT id,email,name,password_hash'))return {rows:[{id:'u2',email:'crud@example.invalid',name:'CRUD User',password_hash:'hash',role:'member',status:'active',daily_limit_override:null,created_at:'2026-01-01T00:00:00Z'}],rowCount:1};
+    if(sql.startsWith('UPDATE users'))return {rows:[{id:'u2',email:'crud@example.invalid',name:'Updated',password_hash:'hash',role:'admin',status:'active',daily_limit_override:25,created_at:'2026-01-01T00:00:00Z'}],rowCount:1};
+    if(sql.startsWith('SELECT value FROM admin_config'))return {rows:[{value:'stored'}],rowCount:1};
+    return {rows:[],rowCount:1};
+  });
+  const repo=new PostgresAuthRepository(pool,{sessionSecret:'crud-test-secret'});
+  const created=await repo.createUser({id:'u2',email:'CRUD@example.invalid',name:'CRUD User',passwordHash:'opaque-hash'});
+  assert.equal(created.email,'crud@example.invalid');
+  assert.equal((await repo.findUserByEmail('CRUD@example.invalid'))?.id,'u2');
+  assert.equal((await repo.updateUser('u2',{name:'Updated',role:'admin',dailyLimitOverride:25}))?.role,'admin');
+  assert.equal(await repo.deleteUser('u2'),true);
+  assert.equal(await repo.getAdminConfig('admin_passcode_hash'),'stored');
+  await repo.setAdminConfig('feature_flag','enabled');
+  assert.equal(await repo.deleteAdminConfig('feature_flag'),true);
+  assert.equal(calls.length,7);
+  assert.ok(calls.every(call=>call.params.length>0));
+});
+test('session revoke and expired-session cleanup are parameterized',async()=>{
+  const calls:Array<{sql:string;params:unknown[]}>= [];
+  const pool=mockPool((sql,params)=>{calls.push({sql,params});return {rows:[],rowCount:sql.startsWith('DELETE')?2:1};});
+  const repo=new PostgresAuthRepository(pool,{sessionSecret:'cleanup-test-secret'});
+  assert.equal(await repo.revokeSession('opaque-session'),true);
+  assert.equal(await repo.cleanupExpiredSessions(),2);
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].params.length,1);
+  assert.match(calls[1].sql,/expires_at<=now\(\)/);
+});
