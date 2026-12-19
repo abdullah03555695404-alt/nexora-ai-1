@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {describe,it} from 'node:test';
 import {buildCompanyReport,renderDepartmentWhatsApp,renderEmailHtml,renderWhatsApp} from '../reports/reporting.ts';
 import {runDiscovery} from '../agents/hrLifecycle.ts';
+import {calculateWorkerScalingPlan} from '../agents/agentHr.ts';
 import {scoreSeniorCandidate,approveSeniorCandidate} from '../agents/seniorAgentRecruiter.ts';
 import {canaryReplace,rollbackCanary} from '../agents/hrLifecycle.ts';
 import {runNightJob,type NightOps} from '../agents/nightlyScheduler.ts';
@@ -107,4 +108,36 @@ it('runs senior discovery before general tool discovery under the nightly job lo
  const ops:NightOps={acquireLock:async()=>true,releaseLock:async()=>{calls.push('unlock');},queueSweep:async()=>null,healthCheck:async()=>null,discoverSeniorAgents:async()=>{calls.push('senior');return {candidates:1};},discoverTools:async()=>{calls.push('tools');return {candidates:2};},runProductionWork:async()=>null,retrySweep:async()=>null,hrReview:async()=>null,prepareReports:async()=>null,finalizeReports:async()=>null};
  const result=await runNightJob('tool_discovery',ops);
  assert.equal(result.status,'completed');assert.deepEqual(calls,['senior','tools','unlock']);
+});
+
+
+describe('HR worker scaling capacity and approval gates',()=>{
+ it('caps the requested worker count and requires human approval',()=>{
+  const plan=calculateWorkerScalingPlan({backlog:100,activeWorkers:2,maxWorkers:4,tasksPerWorker:10});
+  assert.equal(plan.desiredWorkers,4);
+  assert.equal(plan.additionalWorkers,2);
+  assert.equal(plan.scaleRequested,true);
+  assert.equal(plan.requiresHumanApproval,true);
+  assert.equal(plan.status,'approval_required');
+ });
+ it('does not request scale when capacity is sufficient',()=>{
+  const plan=calculateWorkerScalingPlan({backlog:5,activeWorkers:2,maxWorkers:4,tasksPerWorker:10});
+  assert.equal(plan.scaleRequested,false);
+  assert.equal(plan.additionalWorkers,0);
+  assert.equal(plan.status,'within_capacity');
+ });
+ it('never exceeds the configured replica cap, even with a large backlog',()=>{
+  const plan=calculateWorkerScalingPlan({backlog:10000,activeWorkers:1,maxWorkers:3,tasksPerWorker:10});
+  assert.equal(plan.desiredWorkers,3);
+  assert.equal(plan.additionalWorkers,2);
+ });
+ it('reports approval before any host scale action',()=>{
+  const plan=calculateWorkerScalingPlan({backlog:40,activeWorkers:1,maxWorkers:5,tasksPerWorker:10,humanApprovalGranted:true});
+  assert.equal(plan.status,'approved_for_host_action');
+  assert.equal(plan.requiresHumanApproval,false);
+ });
+ it('rejects unsafe scaling limits and counters',()=>{
+  assert.throws(()=>calculateWorkerScalingPlan({backlog:-1,activeWorkers:0,maxWorkers:4,tasksPerWorker:10}),/WORKER_BACKLOG_INVALID/);
+  assert.throws(()=>calculateWorkerScalingPlan({backlog:1,activeWorkers:0,maxWorkers:65,tasksPerWorker:10}),/WORKER_SCALING_POLICY_INVALID/);
+ });
 });
