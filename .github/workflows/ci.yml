@@ -43,6 +43,11 @@ jobs:
         run: npm install --package-lock-only --ignore-scripts
       - name: Install exactly from generated lockfile
         run: npm ci
+      - name: Report npm dependency advisories
+        if: always()
+        run: |
+          npm audit --json > npm-audit.json || true
+          node --input-type=module -e "import fs from 'node:fs'; const a=JSON.parse(fs.readFileSync('npm-audit.json','utf8')); console.log(JSON.stringify({metadata:a.metadata?.vulnerabilities, advisories:Object.entries(a.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,isDirect:v.isDirect,range:v.range,fixAvailable:v.fixAvailable,via:v.via.map(x=>typeof x==='string'?x:{title:x.title,url:x.url,range:x.range})}))},null,2))"
       - name: Lint
         run: npm run lint
       - name: Build
