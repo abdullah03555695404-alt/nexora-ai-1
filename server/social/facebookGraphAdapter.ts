@@ -99,7 +99,7 @@ export function createFacebookPageAdapter(): SocialPlatformAdapter {
       return { externalPostId: posted.id, url: `https://www.facebook.com/${posted.id}` };
     },
     async verify(url: string): Promise<boolean> {
-      const c = config();
+      const c = await config();
       let parsed: URL;
       try { parsed = new URL(url); } catch { return false; }
       if (parsed.protocol !== 'https:' || !['facebook.com', 'www.facebook.com'].includes(parsed.hostname)) return false;
