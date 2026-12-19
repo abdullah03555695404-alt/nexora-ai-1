@@ -14,6 +14,6 @@ facebookOAuthRoutes.get('/social/facebook/oauth/callback',async(req,res)=>{
  }catch(error){res.status(400).json({success:false,error:error instanceof Error&&/^FACEBOOK_/.test(error.message)?error.message:'FACEBOOK_OAUTH_CALLBACK_FAILED'});}
 });
 facebookOAuthRoutes.post('/social/facebook/oauth/refresh',requireAuth,async(_req,res)=>{
- try{const result=await refreshFacebookPageToken();res.json({success:true,expiresAt:result.expiresAt});}
+ try{const result=await refreshFacebookPageToken(_req.auth!.user!.id);res.json({success:true,expiresAt:result.expiresAt});}
  catch(error){res.status(503).json({success:false,error:error instanceof Error&&/^FACEBOOK_/.test(error.message)?error.message:'FACEBOOK_TOKEN_REFRESH_FAILED'});}
 });
