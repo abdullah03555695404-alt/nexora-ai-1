@@ -26,6 +26,14 @@ export async function reserveTenantBudget(pool:PgPool,input:BudgetRequest){
       'SELECT daily_spend_cap_micros,daily_token_cap FROM tenants WHERE id=$1 FOR UPDATE',[input.tenantId]
     );
     if(!tenant.rows[0])throw new Error('TENANT_NOT_FOUND');
+    const existing=await client.query<{id:string;state:string}>(
+      'SELECT id,state FROM budget_reservations WHERE tenant_id=$1 AND idempotency_key=$2 FOR UPDATE',
+      [input.tenantId,input.idempotencyKey]
+    );
+    if(existing.rows[0]){
+      if(existing.rows[0].state!=='reserved')throw new Error('BUDGET_RESERVATION_ALREADY_USED');
+      return existing.rows[0];
+    }
     const [spent,reserved]=await Promise.all([
       client.query<{cost:string;tokens:string}>(
         "SELECT COALESCE(sum(cost_micros),0)::text AS cost,COALESCE(sum(tokens_in+tokens_out),0)::text AS tokens FROM spend_ledger WHERE tenant_id=$1 AND recorded_at>=date_trunc('day',now()) AND status='settled'",
