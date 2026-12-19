@@ -259,7 +259,59 @@ describe('NEXORA AI Security, Multi-AI Failover, Auth, RBAC, Builder & Storage S
     }
   });
 
-  it('9. JSZip generates valid source archive bytes without exposing secret env files', async () => {
+  it('9. Vision-capable OpenRouter receives image data instead of silently dropping it', async () => {
+    const prevEnv = {
+      geminiApiKey: env.geminiApiKey,
+      groqApiKey: env.groqApiKey,
+      openRouterApiKey: env.openRouterApiKey,
+      openAiApiKey: env.openAiApiKey,
+      anthropicApiKey: env.anthropicApiKey,
+      ollamaBaseUrl: env.ollamaBaseUrl,
+    };
+    const originalFetch = globalThis.fetch;
+    let capturedBody: Record<string, unknown> | undefined;
+
+    try {
+      env.geminiApiKey = '';
+      env.groqApiKey = '';
+      env.openRouterApiKey = 'or-mock-test-key';
+      env.openAiApiKey = '';
+      env.anthropicApiKey = '';
+      env.ollamaBaseUrl = '';
+
+      globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return new Response(JSON.stringify({
+          choices: [{ message: { content: 'Image understood.' } }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }) as typeof fetch;
+
+      const result = await generateProviderReply({
+        provider: 'openrouter',
+        systemInstruction: 'Describe the image.',
+        turns: [{
+          role: 'user',
+          text: 'What is in this picture?',
+          imageBase64: 'aGVsbG8=',
+          imageMimeType: 'image/png',
+        }],
+        allowFailover: false,
+      });
+
+      assert.equal(result.text, 'Image understood.');
+      const messages = capturedBody?.messages as Array<{ role: string; content: unknown }>;
+      const userMessage = messages.find((message) => message.role === 'user');
+      assert.ok(Array.isArray(userMessage?.content));
+      const imagePart = (userMessage?.content as Array<{ type: string; image_url?: { url?: string } }>)
+        .find((part) => part.type === 'image_url');
+      assert.equal(imagePart?.image_url?.url, 'data:image/png;base64,aGVsbG8=');
+    } finally {
+      globalThis.fetch = originalFetch;
+      Object.assign(env, prevEnv);
+    }
+  });
+
+  it('10. JSZip generates valid source archive bytes without exposing secret env files', async () => {
     const zip = new JSZip();
     const projectFiles = [
       { path: 'index.html', content: '<!doctype html><html><body>Hello</body></html>' },
@@ -283,7 +335,7 @@ describe('NEXORA AI Security, Multi-AI Failover, Auth, RBAC, Builder & Storage S
     assert.equal(loaded.file('.env'), null);
   });
 
-  it('10. Ephemeral SQLite WAL + VACUUM INTO produces verified integrity backup', () => {
+  it('11. Ephemeral SQLite WAL + VACUUM INTO produces verified integrity backup', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexora-sqlite-test-'));
     tempDirs.push(tmpDir);
 
@@ -312,7 +364,7 @@ describe('NEXORA AI Security, Multi-AI Failover, Auth, RBAC, Builder & Storage S
     }
   });
 
-  it('11. Document parser extracts clean text/tables from real DOCX and XLSX ZIP buffers', async () => {
+  it('12. Document parser extracts clean text/tables from real DOCX and XLSX ZIP buffers', async () => {
     const docxZip = new JSZip();
     docxZip.file(
       'word/document.xml',
@@ -340,7 +392,7 @@ describe('NEXORA AI Security, Multi-AI Failover, Auth, RBAC, Builder & Storage S
     await assert.rejects(() => extractDocxText(Buffer.from('not a zip')), /Can't find end of central directory|Invalid/i);
   });
 
-  it('12. Retry-After parser, model resolution, and failure state transitions work safely', () => {
+  it('13. Retry-After parser, model resolution, and failure state transitions work safely', () => {
     assert.equal(parseRetryAfterMs('120'), 120_000);
     assert.equal(parseRetryAfterMs('1'), 5_000);
     assert.equal(parseRetryAfterMs('9999'), 1_800_000);
