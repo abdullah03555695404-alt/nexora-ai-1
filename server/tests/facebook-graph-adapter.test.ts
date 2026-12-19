@@ -106,4 +106,21 @@ describe('Facebook Graph Page adapter', () => {
     );
   });
 
+
+  it('requires explicit live mode and sends a published post only after preflight succeeds', async () => {
+    setup('live');
+    let postBody = '';
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/debug_token?')) return new Response(JSON.stringify({data:{is_valid:true,app_id:'123456789012345',scopes:['pages_manage_posts','pages_read_engagement','pages_show_list']}}),{status:200});
+      if (url.includes('/123456789012345?')) return new Response(JSON.stringify({id:'123456789012345'}),{status:200});
+      if (url.includes('/feed?')) return new Response(JSON.stringify({data:[]}),{status:200});
+      postBody = init?.body instanceof URLSearchParams ? init.body.toString() : String(init?.body||'');
+      return new Response(JSON.stringify({id:'123456789012345_1001'}),{status:200});
+    }) as typeof fetch;
+    const receipt = await createFacebookPageAdapter().publish({id:'live-preflight-test',platform:'facebook',content:{text:'Live mode guarded test'}});
+    assert.equal(receipt.externalPostId,'123456789012345_1001');
+    assert.ok(postBody.includes('message='));
+    assert.equal(postBody.includes('published=false'),false);
+  });
 });
