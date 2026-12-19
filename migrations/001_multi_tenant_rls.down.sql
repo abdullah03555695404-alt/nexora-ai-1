@@ -2,6 +2,7 @@
 -- Run only after stopping workers and taking a verified database backup.
 -- This removes the new tenant-owned tables and their data.
 BEGIN;
+DROP TABLE IF EXISTS ops_alert_throttle;
 DROP TABLE IF EXISTS facebook_oauth_tokens;
 DROP TABLE IF EXISTS facebook_oauth_states;
 
