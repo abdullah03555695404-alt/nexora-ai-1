@@ -107,7 +107,7 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
 
       const post=await queueSocialPost(pool,{
         tenantId:tenantA,platform:'youtube',idempotencyKey:'social-'+suffix,
-        content:{title:'Integration test only',description:'Never sent to a platform.'}
+        content:{text:'Integration test only; never sent to a platform.'}
       });
       const duplicatePost=await queueSocialPost(pool,{
         tenantId:tenantA,platform:'youtube',idempotencyKey:'social-'+suffix,
