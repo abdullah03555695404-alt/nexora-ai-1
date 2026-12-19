@@ -65,7 +65,7 @@ export async function queueSocialPost(pool:PgPool,input:{
   });
   return {
     ...result,
-    confirmationUrl:result.created?`${base}/api/social/confirm/${input.tenantId}/${result.id}?token=${token}`:null
+    confirmationUrl:result.created&&review.status==='passed'?`${base}/api/social/confirm/${input.tenantId}/${result.id}?token=${token}`:null
   };
 }
 
