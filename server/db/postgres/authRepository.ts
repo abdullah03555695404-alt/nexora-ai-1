@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { PgPool } from '../../agents/postgresQueue.ts';
 
 export type AuthRole = 'member' | 'admin';
@@ -67,10 +67,10 @@ export class PostgresAuthRepository {
   }
   async findSession(token:string):Promise<{session:AuthSession;user:PublicAuthUser}|null> {
     const tokenHash=hashSessionToken(token,this.options.sessionSecret);
-    const r=await this.pool.query<AuthSession&AuthUser>(
-      "SELECT s.token_hash,s.user_id,s.expires_at,s.created_at,u.id,u.email,u.name,u.password_hash,u.role,u.status,u.daily_limit_override,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.status='active' LIMIT 1",[tokenHash]);
+    const r=await this.pool.query<AuthSession&AuthUser&{session_created_at:string}>(
+      "SELECT s.token_hash,s.user_id,s.expires_at,s.created_at AS session_created_at,u.id,u.email,u.name,u.password_hash,u.role,u.status,u.daily_limit_override,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.status='active' LIMIT 1",[tokenHash]);
     const row=r.rows[0]; if(!row) return null;
-    return {session:{token_hash:row.token_hash,user_id:row.user_id,expires_at:row.expires_at,created_at:row.created_at},user:publicUser(row)};
+    return {session:{token_hash:row.token_hash,user_id:row.user_id,expires_at:row.expires_at,created_at:row.session_created_at},user:publicUser(row)};
   }
   async revokeSession(token:string):Promise<boolean> { const r=await this.pool.query('DELETE FROM sessions WHERE token_hash=$1',[hashSessionToken(token,this.options.sessionSecret)]); return r.rowCount===1; }
   async revokeSessionHash(tokenHash:string):Promise<boolean> { if(!/^[a-f0-9]{64}$/i.test(tokenHash))return false; const r=await this.pool.query('DELETE FROM sessions WHERE token_hash=$1',[tokenHash]);return r.rowCount===1; }
