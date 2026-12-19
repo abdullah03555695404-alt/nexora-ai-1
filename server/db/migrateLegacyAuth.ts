@@ -21,9 +21,9 @@ export async function migrateLegacyAuth(apply=false){
   const configuredSecret=env.sessionSecret;
   let sessionsCompatible=false;
   if(configuredSecret){
-    // Existing SQLite sessions use SESSION_SECRET when it was configured;
-    // otherwise they use the persistent secret stored in SQLite admin_config.
-    const legacySecret=env.sessionSecret||getPersistentSessionSecret();
+    // Set LEGACY_SESSION_SECRET to the exact secret used by the old SQLite
+    // deployment. Otherwise compare against SQLite's persisted fallback secret.
+    const legacySecret=process.env.LEGACY_SESSION_SECRET||getPersistentSessionSecret();
     const a=Buffer.from(configuredSecret),b=Buffer.from(legacySecret);
     sessionsCompatible=a.length===b.length&&crypto.timingSafeEqual(a,b);
   }
