@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
 import type { SocialPlatformAdapter, PublishInput, PublishReceipt } from './socialPosting.ts';
+import { getStoredFacebookPageToken } from './facebookOAuth.ts';
 
 type GraphObject = Record<string, unknown>;
 type GraphError = Error & { retryAfterMs?: number };
 
-function config() {
+async function config() {
   const appId = (process.env.FB_APP_ID || '').trim();
   const appSecret = (process.env.FB_APP_SECRET || '').trim();
   const pageId = (process.env.FB_PAGE_ID || '').trim();
-  const pageToken = (process.env.FB_PAGE_ACCESS_TOKEN || '').trim();
+  const pageToken = (process.env.FB_PAGE_ACCESS_TOKEN || getStoredFacebookPageToken() || '').trim();
   if (!appId || !appSecret || !pageId || !pageToken) {
     throw new Error('FACEBOOK_CREDENTIALS_NOT_CONFIGURED: FB_APP_ID, FB_APP_SECRET, FB_PAGE_ID and FB_PAGE_ACCESS_TOKEN are required.');
   }
@@ -50,7 +51,7 @@ export function createFacebookPageAdapter(): SocialPlatformAdapter {
   return {
     async publish(input: PublishInput): Promise<PublishReceipt> {
       if (input.platform !== 'facebook') throw new Error('FACEBOOK_ADAPTER_PLATFORM_MISMATCH');
-      const c = config();
+      const c = await config();
       const text = String(input.content.text || input.content.caption || '').trim();
       if (!text) throw new Error('FACEBOOK_POST_TEXT_REQUIRED');
       if (text.length > 63_206) throw new Error('FACEBOOK_POST_TEXT_TOO_LONG');
