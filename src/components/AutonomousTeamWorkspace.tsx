@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Bot,
   CheckCircle2,
@@ -51,6 +51,22 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
   const [paused, setPaused] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [opsStatus,setOpsStatus]=useState<{status:string;activeWorkers:number;tasks:Array<{state:string;count:number}>;media:Array<{status:string;count:number}>;social:Array<{status:string;count:number}>}|null>(null);
+  const [opsError,setOpsError]=useState('');
+  useEffect(()=>{
+    let alive=true;
+    const refresh=async()=>{
+      try{
+        const response=await apiFetch('/api/company/status',{method:'GET'},authToken);
+        const data=await response.json();
+        if(!response.ok)throw new Error(data.error||'Dashboard unavailable');
+        if(alive){setOpsStatus(data);setOpsError('');}
+      }catch(error){if(alive)setOpsError(error instanceof Error?error.message:'Dashboard unavailable');}
+    };
+    void refresh();
+    const timer=setInterval(()=>void refresh(),15000);
+    return()=>{alive=false;clearInterval(timer);};
+  },[authToken]);
 
   const runningRef = useRef(false);
   const pausedRef = useRef(false);
@@ -140,6 +156,22 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
   return (
     <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-5">
       <div className="max-w-[920px] mx-auto w-full space-y-4">
+        <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 space-y-3" aria-live="polite">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">{lang==='ur'?'کمپنی آپریشنز':'Company Operations'}</h3>
+            <span className={`text-[11px] rounded-full px-2 py-1 ${opsStatus?.status==='ok'?'bg-emerald-500/10 text-emerald-500':'bg-amber-500/10 text-amber-500'}`}>
+              {opsStatus?.status==='ok'?(lang==='ur'?'آن لائن':'Connected'):(lang==='ur'?'غیر تصدیق شدہ':'Not verified')}
+            </span>
+          </div>
+          {opsError&&<p className="text-xs text-amber-500">{opsError}</p>}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="rounded-xl bg-[var(--surface-2)] p-3"><p className="text-[11px] text-[var(--muted)]">Workers</p><p className="text-xl font-semibold">{opsStatus?.activeWorkers??'—'}</p></div>
+            <div className="rounded-xl bg-[var(--surface-2)] p-3"><p className="text-[11px] text-[var(--muted)]">Tasks</p><p className="text-xl font-semibold">{opsStatus?.tasks.reduce((n,x)=>n+x.count,0)??'—'}</p></div>
+            <div className="rounded-xl bg-[var(--surface-2)] p-3"><p className="text-[11px] text-[var(--muted)]">Media jobs</p><p className="text-xl font-semibold">{opsStatus?.media.reduce((n,x)=>n+x.count,0)??'—'}</p></div>
+            <div className="rounded-xl bg-[var(--surface-2)] p-3"><p className="text-[11px] text-[var(--muted)]">Social posts</p><p className="text-xl font-semibold">{opsStatus?.social.reduce((n,x)=>n+x.count,0)??'—'}</p></div>
+          </div>
+          <p className="text-[11px] text-[var(--muted)]">Refreshes every 15 seconds. Counts are tenant-scoped database records, not proof of external provider availability.</p>
+        </section>
         {/* Header */}
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 space-y-3">
           <div className="flex items-center gap-3">
