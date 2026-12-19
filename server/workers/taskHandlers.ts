@@ -7,6 +7,7 @@ import {
 import {getPostgresPool} from '../db/postgres/pool.ts';
 import {recordTenantProviderMetric,newTraceId,withNexoraSpan} from '../observability/telemetry.ts';
 import {generateMediaArtifact,createHttpMediaStore,type MediaKind} from '../media/mediaConnectors.ts';
+import {queueSocialPost,type SocialPlatform} from '../social/socialPosting.ts';
 
 const SYSTEM:Record<string,string>={
   research:'Research the requested topic. Separate verified facts, uncertainty and sources. Never invent citations.',
@@ -86,6 +87,18 @@ export function createTaskHandlers():TaskHandlers{
     image:mediaHandler('image'),
     audio:mediaHandler('audio'),
     video:mediaHandler('video'),
-    publish:async()=>{throw new Error('PUBLISHING_REQUIRES_APPROVED_SOCIAL_POST_AND_PLATFORM_OAUTH_ADAPTER.');}
+    publish:async(task:any,context:any)=>{
+      if(!context.tenantId)throw new Error('TENANT_CONTEXT_REQUIRED');
+      const platform=(process.env.NEXORA_DEFAULT_SOCIAL_PLATFORM||'').trim() as SocialPlatform;
+      if(!['youtube','tiktok','instagram','facebook','x'].includes(platform))
+        throw new Error('NEXORA_DEFAULT_SOCIAL_PLATFORM_MUST_BE_CONFIGURED');
+      const pool=await getPostgresPool();
+      const draft=await queueSocialPost(pool,{
+        tenantId:context.tenantId,platform,idempotencyKey:`task-${task.id}`,
+        content:{text:String(task.prompt||''),title:String(task.title||'NEXORA AI draft')}
+      });
+      return {status:draft.status,postId:draft.id,confirmationUrl:draft.confirmationUrl,
+        note:'Draft created. Human approval and scheduling are required before publishing.'};
+    }
   };
 }
