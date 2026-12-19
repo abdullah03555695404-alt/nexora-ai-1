@@ -77,7 +77,7 @@ async function startServer() {
       return;
     }
     if (req.path.startsWith('/api')) {
-      res.status(err?.status || 400).json({ error: err?.message || 'Malformed API request.' });
+      res.status(err?.status || 400).json({ error: env.isProduction ? 'Request could not be processed.' : (err?.message || 'Malformed API request.') });
       return;
     }
     next(err);
