@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { afterEach, describe, it } from 'node:test';
 import { createFacebookPageAdapter } from '../social/facebookGraphAdapter.ts';
 
@@ -19,7 +20,7 @@ function setup(mode = 'development') {
   process.env.FB_PAGE_ID = '123456789012345';
   process.env.FB_PAGE_ACCESS_TOKEN = 'test-page-token';
   process.env.FB_PUBLISH_MODE = mode;
-  process.env.FB_GRAPH_API_VERSION = 'v23.0';
+  process.env.FB_GRAPH_API_VERSION = 'v27.0';
 }
 
 describe('Facebook Graph Page adapter', () => {
@@ -34,7 +35,7 @@ describe('Facebook Graph Page adapter', () => {
       const url = String(input);
       calls.push({url, method:init?.method || 'GET', body: typeof init?.body === 'string' ? init.body : undefined});
       let payload: Record<string, unknown>;
-      if (url.includes('/debug_token?')) payload = {data:{is_valid:true,app_id:'123456789012345'}};
+      if (url.includes('/debug_token?')) payload = {data:{is_valid:true,app_id:'123456789012345',scopes:['pages_manage_posts','pages_read_engagement','pages_show_list']}};
       else if (url.includes('/123456789012345?')) payload = {id:'123456789012345'};
       else if (url.includes('/feed?')) payload = {data:[]};
       else payload = {id:'123456789012345_999'};
@@ -55,7 +56,7 @@ describe('Facebook Graph Page adapter', () => {
       let payload: Record<string, unknown>;
       if (url.includes('/debug_token?')) payload = {data:{is_valid:true,app_id:'123456789012345'}};
       else if (url.includes('/123456789012345?')) payload = {id:'123456789012345'};
-      else if (url.includes('/feed?')) payload = {data:[{id:'123456789012345_999',message:'[NEXORA-' + 'x'.repeat(20) + ']'}]};
+      else if (url.includes('/feed?')) payload = {data:[{id:'123456789012345_999',message:'[NEXORA-' + createHash('sha256').update('job-1').digest('hex').slice(0,20) + ']'}]};
       else { postCalls++; payload = {id:'123456789012345_1000'}; }
       return new Response(JSON.stringify(payload), {status:200,headers:{'content-type':'application/json'}});
     }) as typeof fetch;
