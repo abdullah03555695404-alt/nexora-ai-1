@@ -1,3 +1,4 @@
+import { notifyOpsAlert } from './server/monitoring/alerts.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -70,6 +71,7 @@ async function startServer() {
   });
 
   app.use((err: { status?: number; type?: string; message?: string }, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    void notifyOpsAlert('api_request_error', `status=${err?.status || 400}; type=${err?.type || 'unknown'}`);
     if (err?.type === 'entity.too.large' || err?.status === 413) {
       res.status(413).json({ error: 'Request payload exceeds the server size limit.' });
       return;
