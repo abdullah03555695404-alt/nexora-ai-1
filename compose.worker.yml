@@ -1,0 +1,16 @@
+services:
+  nexora-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["npm", "run", "worker"]
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      NEXORA_WORKER_ENABLED: "true"
+      NEXORA_WORKER_ID: nexora-worker-01
+      NEXORA_WORKER_CONCURRENCY: "1"
+    stop_grace_period: 45s
