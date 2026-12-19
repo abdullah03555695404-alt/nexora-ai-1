@@ -30,7 +30,7 @@ function safeConnectionSummary(raw:string):string {
 
 export async function getPostgresPool():Promise<PgPool> {
   if(adapter) return adapter;
-  const connectionString=(process.env.DATABASE_URL||'').trim();
+  const connectionString=((process.env.NODE_ENV==='test' ? process.env.TEST_DATABASE_URL : undefined)||process.env.DATABASE_URL||'').trim();
   if(!connectionString) throw new Error('DATABASE_URL is required for PostgreSQL mode.');
   const max=positiveInt('PG_POOL_MAX',5,1,30);
   const idleTimeoutMillis=positiveInt('PG_IDLE_TIMEOUT_MS',30000,1000,300000);
