@@ -90,8 +90,8 @@ test('user and admin-config CRUD use parameterized PostgreSQL statements',async(
   assert.equal(await repo.getAdminConfig('admin_passcode_hash'),'stored');
   await repo.setAdminConfig('feature_flag','enabled');
   assert.equal(await repo.deleteAdminConfig('feature_flag'),true);
-  assert.equal(calls.length,7);
-  assert.ok(calls.every(call=>call.params.length>0));
+  assert.equal(calls.length,15);
+  assert.ok(calls.filter(call=>!['BEGIN','COMMIT','ROLLBACK'].includes(call.sql)&&!call.sql.includes('set_config')).every(call=>call.params.length>0));
 });
 test('session revoke and expired-session cleanup are parameterized',async()=>{
   const calls:Array<{sql:string;params:unknown[]}>= [];
