@@ -257,7 +257,7 @@ export function resolveAuthFromToken(
 
 export async function attachAuth(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
   const header = req.headers.authorization || '';
-  const match = header.match(/^Bearer\\s+([a-f0-9]{32,256})$/i);
+  const match = header.match(/^Bearer\s+([a-f0-9]{32,256})$/i);
   const bearerToken = match?.[1];
   const cookieToken = !bearerToken ? parseCookies(req.headers.cookie)[SESSION_COOKIE_NAME] : undefined;
   const token = bearerToken || cookieToken;
