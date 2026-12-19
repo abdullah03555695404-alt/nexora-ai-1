@@ -396,67 +396,11 @@ authRoutes.post('/claim-admin', rateLimitAuth, requireAuth, (req: AuthedRequest,
   });
 });
 
-authRoutes.post('/google', rateLimitAuth, (req: AuthedRequest, res: Response) => {
-  const { email, name, picture, googleId } = req.body as {
-    email?: string;
-    name?: string;
-    picture?: string;
-    googleId?: string;
-  };
-
-  const cleanEmail = (email || '').trim().toLowerCase();
-  const cleanName = (name || '').trim() || 'Google User';
-
-  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-    res.status(400).json({ error: 'Valid email from Google authentication is required.' });
-    return;
-  }
-
-  let user = db
-    .prepare('SELECT id, email, name, role, status, daily_limit_override, created_at FROM users WHERE email = ?')
-    .get(cleanEmail) as unknown as DbUser | undefined;
-
-  const now = Date.now();
-  if (!user) {
-    const userId = googleId || crypto.randomUUID();
-    const dummyPasswordHash = hashPassword(crypto.randomUUID());
-    try {
-      db.prepare(
-        "INSERT INTO users (id, email, name, password_hash, role, status, created_at) VALUES (?, ?, ?, ?, 'member', 'active', ?)"
-      ).run(userId, cleanEmail, cleanName, dummyPasswordHash, now);
-    } catch {
-      // Fallback if ID collision
-      const altId = crypto.randomUUID();
-      db.prepare(
-        "INSERT INTO users (id, email, name, password_hash, role, status, created_at) VALUES (?, ?, ?, ?, 'member', 'active', ?)"
-      ).run(altId, cleanEmail, cleanName, dummyPasswordHash, now);
-    }
-    user = db
-      .prepare('SELECT id, email, name, role, status, daily_limit_override, created_at FROM users WHERE email = ?')
-      .get(cleanEmail) as unknown as DbUser;
-  }
-
-  if (user.status === 'disabled') {
-    res.status(403).json({ error: 'This Google account has been disabled by an administrator.' });
-    return;
-  }
-
-  const session = createSession(user.id);
-  setSessionCookie(req, res, session.token, session.expiresAt);
-  const limits = getRateLimits(user.role, user.daily_limit_override);
-  res.json({
-    token: session.token,
-    expiresAt: session.expiresAt,
-    user: {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      status: user.status || 'active',
-      daily_limit_override: user.daily_limit_override ?? null,
-      created_at: user.created_at,
-    },
-    limits,
+authRoutes.post('/google', rateLimitAuth, (_req: AuthedRequest, res: Response) => {
+  // Never trust client-supplied email, name, picture, or Google subject as proof
+  // of identity. Until a verified Google ID-token flow is configured, reject
+  // this endpoint in legacy SQLite mode as well as PostgreSQL mode.
+  res.status(501).json({
+    error: 'Google sign-in is temporarily unavailable until server-side Google ID-token verification is configured.',
   });
 });
-
