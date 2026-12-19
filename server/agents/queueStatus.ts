@@ -5,7 +5,7 @@ const aliases: Record<string, QueueStatus> = {
   pending:'pending', queued:'queued', running:'running', leased:'running',
   retry_wait:'retry_wait', retry:'retry_wait', retrying:'retry_wait',
   succeeded:'succeeded', done:'succeeded', completed:'succeeded',
-  failed:'failed', dead_letter:'dead_letter', 'dead-letter':'dead_letter'
+  failed:'failed', blocked:'dead_letter', dead_letter:'dead_letter', 'dead-letter':'dead_letter'
 };
 export function normalizeQueueStatus(value: unknown): QueueStatus {
   if (typeof value !== 'string') throw new Error('QUEUE_STATUS_INVALID');
