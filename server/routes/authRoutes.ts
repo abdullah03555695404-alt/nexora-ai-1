@@ -79,13 +79,13 @@ authRoutes.post('/register',rateLimitAuth,postgresRoute(async(req,res)=>{
 }));
 authRoutes.post('/login',rateLimitAuth,postgresRoute(async(req,res)=>{
   const body=req.body as Record<string,unknown>;
-  const {normalizeEmail,validatePassword}=await import('../security/inputValidation.ts');
-  const email=normalizeEmail(body.email),password=validatePassword(body.password);
-  if(!email.ok||!password.ok){res.status(400).json({error:'Email and password are required.'});return;}
+  const {normalizeEmail}=await import('../security/inputValidation.ts');
+  const email=normalizeEmail(body.email),password=body.password;
+  if(!email.ok||typeof password!=='string'||password.length===0||password.length>128){res.status(400).json({error:'Email and password are required.'});return;}
   const {repository}=await postgresAuthRepository();
   const user=await repository.findUserByEmail(email.value);
   const {verifyPassword:verify}=await import('../db/postgres/authRepository.ts');
-  if(!user||!verify(password.value,user.password_hash)){res.status(401).json({error:'Invalid email or password.'});return;}
+  if(!user||!verify(password,user.password_hash)){res.status(401).json({error:'Invalid email or password.'});return;}
   if(user.status!=='active'){res.status(403).json({error:'This account has been disabled by an administrator.'});return;}
   const session=await repository.createSession(user.id);
   postgresSessionResponse(req,res,session,publicAuthUser(user));
