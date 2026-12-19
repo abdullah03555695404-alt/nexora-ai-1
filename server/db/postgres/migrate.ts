@@ -15,7 +15,8 @@ const migrations=[
   {version:'005_facebook_oauth_storage',name:'facebook_oauth_storage',file:path.resolve(here,'../../../migrations/005_facebook_oauth_storage.sql')},
   {version:'006_canonical_queue_running',name:'canonical_queue_running',file:path.resolve(here,'../../../migrations/006_canonical_queue_running.sql')},
   {version:'007_canonical_agent_run_states',name:'canonical_agent_run_states',file:path.resolve(here,'../../../migrations/007_canonical_agent_run_states.sql')},
-  {version:'008_distributed_alert_throttle',name:'distributed_alert_throttle',file:path.resolve(here,'../../../migrations/008_distributed_alert_throttle.sql')}
+  {version:'008_distributed_alert_throttle',name:'distributed_alert_throttle',file:path.resolve(here,'../../../migrations/008_distributed_alert_throttle.sql')},
+  {version:'009_auth_schema',name:'durable_auth_schema',file:path.resolve(here,'../../../migrations/009_auth_schema.sql')}
 ] as const;
 
 export function stripOuterTransaction(sql:string):string {
