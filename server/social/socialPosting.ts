@@ -26,7 +26,7 @@ export function reviewSocialContent(platform:SocialPlatform,content:Record<strin
  if(!body)reasons.push('POST_TEXT_REQUIRED');
  if(body.length>maxChars[platform])reasons.push('PLATFORM_TEXT_LIMIT_EXCEEDED');
  if(Object.keys(content).length>30||JSON.stringify(content).length>200000)reasons.push('POST_PAYLOAD_TOO_LARGE');
- if(/(?:buy|sell|download)\\s+(?:stolen|counterfeit|weapon|explosive)|\\bguaranteed\\s+(?:cure|profit|returns)\\b/i.test(body))reasons.push('PROHIBITED_OR_MISLEADING_CLAIM_REQUIRES_REVIEW');
+ if(/(?:buy|sell|download)\s+(?:stolen|counterfeit|weapon|explosive)|\bguaranteed\s+(?:cure|profit|returns)\b/i.test(body))reasons.push('PROHIBITED_OR_MISLEADING_CLAIM_REQUIRES_REVIEW');
  return {status:reasons.length?'blocked' as const:'passed' as const,reasons};
 }
 const retryDelay=(attempt:number)=>Math.min(6*60*60_000,1000*30*2**Math.max(0,attempt-1));
