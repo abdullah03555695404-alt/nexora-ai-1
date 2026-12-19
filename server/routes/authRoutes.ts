@@ -122,6 +122,7 @@ authRoutes.post('/claim-admin',rateLimitAuth,postgresRoute(async(req,res)=>{
   }
   const updated=await repository.updateUser(user.id,{role:'admin'});
   if(!updated){res.status(404).json({error:'User account not found.'});return;}
+  await pool.query("UPDATE tenant_memberships SET role='admin' WHERE user_id=$1",[user.id]);
   res.json({ok:true,mode:env.adminPasscode?'verified-env':'verified-or-first-run',user:publicAuthUser(updated),limits:getRateLimits('admin',updated.daily_limit_override)});
 }));
 authRoutes.post('/google',rateLimitAuth,postgresRoute(async(_req,res)=>{
