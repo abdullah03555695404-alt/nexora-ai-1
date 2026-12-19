@@ -16,8 +16,8 @@ export async function startSocialPublisher(signal:AbortSignal,workerId='nexora-s
    for(const tenantId of tenants){if(signal.aborted)break;const result=await publishOneSocialPost(pool,tenantId,adapters);if(result.status!=='idle')didWork=true;}
    if(!didWork)await new Promise<void>(resolve=>{const timer=setTimeout(resolve,pollMs);signal.addEventListener('abort',()=>{clearTimeout(timer);resolve();},{once:true});});
   }catch(error){
-   const message=error instanceof Error?error.message:'unknown social publisher error';
-   process.stderr.write(`[${workerId}] ${message.slice(0,240)}\\n`);
+   const errorType=error instanceof Error?error.name:'unknown_error';
+   process.stderr.write(`[${workerId}] social publisher error: ${errorType.slice(0,80)}\\n`);
    void notifyOpsAlert('social_publisher_error',error instanceof Error?error.name:'unknown_error');
    await new Promise<void>(resolve=>{const timer=setTimeout(resolve,Math.min(30000,pollMs*2));signal.addEventListener('abort',()=>{clearTimeout(timer);resolve();},{once:true});});
   }
