@@ -2,7 +2,7 @@
 
 Branch: `gemini/nexora-step-by-step`
 Baseline: `6cab67f7991ae38e0b325f6e108c5898e67a052e`
-Verified code commit: `0ca08f8c47a01fb296518ef06e922c187f9c4a17`
+Verified code commit: `5e55af492641740f867ff7feebcfe08e3495a5e1`
 
 ## This session — items 2, 3 and 4
 
@@ -31,12 +31,13 @@ Verified code commit: `0ca08f8c47a01fb296518ef06e922c187f9c4a17`
 - Status: core email/password Auth routes implemented; Google sign-in remains BLOCKED pending verified credential integration.
 
 ## Verification
-- GitHub Actions run `50476104050` for commit `0ca08f8c47a01fb296518ef06e922c187f9c4a17`: SUCCESS.
+- GitHub Actions run `50476286373` for commit `5e55af492641740f867ff7feebcfe08e3495a5e1`: SUCCESS.
 - `npm ci`: PASS.
 - PostgreSQL 15 disposable migrations, including migrations 009 and 010: PASS.
 - `npm test`: PASS.
 - `npm run lint` (TypeScript no-emit check): PASS.
 - `npm run build`: PASS.
+- Latest branch verification confirms the PostgreSQL migration, complete test suite, TypeScript check and production build all succeeded in one CI run.
 - Mock tests cover password hashing, session hashing, parameterized repository queries, user privacy and session persistence simulation.
 - Disposable PostgreSQL integration tests cover repository registration/session creation, password verification, role updates under RLS, disabled-session rejection, transaction rollback, admin_config CRUD and deletion.
 - Real production database access and production migration: `PENDING_LIVE_DB`. No production database was accessed.
