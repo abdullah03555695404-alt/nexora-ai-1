@@ -99,7 +99,10 @@ authRoutes.post('/logout',postgresRoute(async(req,res)=>{
 }));
 authRoutes.get('/me',postgresRoute(async(req,res)=>{
   const auth=req.auth,role=auth?.role||'guest';
-  res.json({user:auth?.user||null,role,limits:getRateLimits(role,auth?.user?.daily_limit_override),dailyUsed:null});
+  const dailyUsed=auth?.user
+    ? await (await postgresAuthRepository()).repository.getDailyUsage(auth.user.id)
+    : 0;
+  res.json({user:auth?.user||null,role,limits:getRateLimits(role,auth?.user?.daily_limit_override),dailyUsed});
 }));
 authRoutes.post('/claim-admin',rateLimitAuth,postgresRoute(async(req,res)=>{
   const auth=req.auth,user=auth?.user;
