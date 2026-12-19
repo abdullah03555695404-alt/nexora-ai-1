@@ -17,8 +17,9 @@ const migrations=[
   {version:'007_canonical_agent_run_states',name:'canonical_agent_run_states',file:path.resolve(here,'../../../migrations/007_canonical_agent_run_states.sql')}
 ] as const;
 
-function stripOuterTransaction(sql:string):string {
-  return sql.replace(/^\\s*BEGIN\\s*;?/im,'').replace(/COMMIT\\s*;?\\s*$/i,'');
+export function stripOuterTransaction(sql:string):string {
+  return sql.replace(/^(?:\\uFEFF)?(?:\\s|--[^\\r\\n]*(?:\\r?\\n|$)|\\/\\*[\\s\\S]*?\\*\\/)*BEGIN\\s*;?/i,'')
+    .replace(/COMMIT\\s*;?\\s*$/i,'');
 }
 async function withClient<T>(fn:(client:PgClient)=>Promise<T>):Promise<T>{
   const pool=await getPostgresPool();
