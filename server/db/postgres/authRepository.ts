@@ -127,6 +127,27 @@ export class PostgresAuthRepository {
   async revokeSession(token:string):Promise<boolean> { const r=await this.pool.query('DELETE FROM sessions WHERE token_hash=$1',[hashSessionToken(token,this.options.sessionSecret)]); return r.rowCount===1; }
   async revokeSessionHash(tokenHash:string):Promise<boolean> { if(!/^[a-f0-9]{64}$/i.test(tokenHash))return false; const r=await this.pool.query('DELETE FROM sessions WHERE token_hash=$1',[tokenHash]);return r.rowCount===1; }
   async cleanupExpiredSessions():Promise<number> { const r=await this.pool.query('DELETE FROM sessions WHERE expires_at<=now()');return r.rowCount??0; }
+  async getDailyUsage(userId:string):Promise<number> {
+    const client=await this.pool.connect();
+    try{
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.worker_control','true',true)");
+      const tenant=await client.query<{tenant_id:string}>(
+        "SELECT COALESCE((SELECT tenant_id FROM tenant_memberships WHERE user_id=$1 LIMIT 1),(SELECT id FROM tenants WHERE slug='legacy-default')) AS tenant_id",
+        [required(userId,'USER_ID')]);
+      const tenantId=tenant.rows[0]?.tenant_id;
+      if(!tenantId)throw new Error('USAGE_TENANT_NOT_FOUND');
+      await client.query("SELECT set_config('app.tenant_id',$1,true)",[tenantId]);
+      const result=await client.query<{total:number|string}>(
+        "SELECT COUNT(*)::int AS total FROM audit_logs WHERE tenant_id=$1 AND event='usage.recorded' AND entity_type='user' AND entity_id=$2 AND created_at>=now()-interval '24 hours'",
+        [tenantId,userId]);
+      await client.query('COMMIT');
+      return Number(result.rows[0]?.total||0);
+    }catch(error){
+      try{await client.query('ROLLBACK');}catch{/* preserve original error */}
+      throw error;
+    }finally{client.release();}
+  }
   async getAdminConfig(key:string):Promise<string|null> { const r=await this.pool.query<{value:string}>('SELECT value FROM admin_config WHERE key=$1',[required(key,'CONFIG_KEY')]);return r.rows[0]?.value??null; }
   async setAdminConfig(key:string,value:string):Promise<void> { await this.pool.query('INSERT INTO admin_config(key,value,updated_at) VALUES($1,$2,now()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=now()',[required(key,'CONFIG_KEY'),value]); }
   async deleteAdminConfig(key:string):Promise<boolean> { const r=await this.pool.query('DELETE FROM admin_config WHERE key=$1',[required(key,'CONFIG_KEY')]);return r.rowCount===1; }
