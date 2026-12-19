@@ -5,7 +5,7 @@ import {
   releaseTenantBudget,settleTenantBudget
 } from '../agents/tenantQueue.ts';
 import {getPostgresPool} from '../db/postgres/pool.ts';
-import {recordTenantProviderMetric,newTraceId,withNexoraSpan} from '../observability/telemetry.ts';
+import {recordTenantProviderMetric,newTraceId,withNexoraSpan} from '../observability/telemetry.ts';\nimport {generateMediaArtifact,createHttpMediaStore,type MediaKind} from '../media/mediaConnectors.ts';
 
 const SYSTEM:Record<string,string>={
   research:'Research the requested topic. Separate verified facts, uncertainty and sources. Never invent citations.',
