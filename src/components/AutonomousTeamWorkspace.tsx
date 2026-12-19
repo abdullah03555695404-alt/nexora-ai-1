@@ -50,7 +50,7 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
   const [running, setRunning] = useState(false);
   const [paused, setPaused] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [savingId, setSavingId] = useState<string | null>(null);
+  const [savingId, setSavingId] = useState<string | null>(null);\n  const [companyRunId,setCompanyRunId]=useState<string|null>(null);
   const [opsStatus,setOpsStatus]=useState<{status:string;activeWorkers:number;tasks:Array<{state:string;count:number}>;media:Array<{status:string;count:number}>;social:Array<{status:string;count:number}>}|null>(null);
   const [opsError,setOpsError]=useState('');
   useEffect(()=>{
@@ -79,24 +79,24 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
     setRunning(true);
     setPaused(false);
     try {
-      const resp = await apiFetch(
-        '/api/autonomous/breakdown',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt: goalPrompt }),
-        },
-        authToken
-      );
-      const data = (await resp.json()) as { success?: boolean; tasks?: AgentTask[]; error?: string };
-      if (!resp.ok || !data.success || !data.tasks) {
-        throw new Error(data.error || 'Failed to breakdown autonomous goal.');
-      }
-      setTasks(data.tasks);
-      // Start autonomous execution loop
-      void executeLoop(data.tasks);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Autonomous team initialization failed.');
+      const resp = await apiFetch('/api/autonomous/breakdown',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({prompt:goalPrompt})
+      },authToken);
+      const data = await resp.json() as {
+        success?:boolean;runId?:string;plan?:Array<{specialist:string;title:string;prompt:string;kind:string}>;error?:string
+      };
+      if(!resp.ok||!data.success||!data.runId||!Array.isArray(data.plan))
+        throw new Error(data.error||'Company run could not be queued.');
+      setCompanyRunId(data.runId);
+      setTasks(data.plan.map((item,index)=>({
+        id:data.runId+'-'+index,title:item.title,
+        agent:item.specialist==='text'?'coder':item.specialist==='qa'?'tester':item.specialist==='publishing'?'architect':item.specialist,
+        status:'pending',prompt:item.prompt
+      } as AgentTask)));
+      setActiveTaskId(null);
+    }catch(err){
+      setErrorMsg(err instanceof Error?err.message:'Company orchestration failed.');
       setRunning(false);
     }
   };
@@ -145,6 +145,32 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
     setRunning(false);
     setActiveTaskId(null);
   };
+
+  useEffect(()=>{
+    if(!companyRunId)return;
+    let alive=true;
+    const refresh=async()=>{
+      try{
+        const response=await apiFetch('/api/autonomous/runs/'+encodeURIComponent(companyRunId),{method:'GET'},authToken);
+        const data=await response.json() as {run?:{status:string};agents?:Array<{task_id:string;agent_key:string;status:string;input?:{title?:string;prompt?:string};output?:unknown;error?:string}>;error?:string};
+        if(!response.ok)throw new Error(data.error||'Run status unavailable');
+        if(!alive||!data.agents)return;
+        setTasks(data.agents.map((agent,index)=>({
+          id:agent.task_id||companyRunId+'-'+index,
+          title:agent.input?.title||'Agent task',
+          agent:agent.agent_key==='text'?'coder':agent.agent_key==='qa'?'tester':agent.agent_key==='publishing'?'architect':agent.agent_key,
+          status:agent.status==='done'?'completed':agent.status==='running'?'running':agent.status==='failed'?'failed':agent.status==='blocked'?'blocked':'pending',
+          prompt:agent.input?.prompt||'',
+          output:agent.output?typeof agent.output==='string'?agent.output:JSON.stringify(agent.output,null,2):undefined,
+          error:agent.error
+        } as AgentTask)));
+        if(['completed','failed','cancelled'].includes(data.run?.status||''))setRunning(false);
+      }catch(error){if(alive)setErrorMsg(error instanceof Error?error.message:'Run status unavailable');}
+    };
+    void refresh();
+    const timer=setInterval(()=>void refresh(),5000);
+    return()=>{alive=false;clearInterval(timer);};
+  },[companyRunId,authToken]);
 
   const agentIcons = {
     architect: <Cpu className="w-4 h-4 text-purple-400" />,
