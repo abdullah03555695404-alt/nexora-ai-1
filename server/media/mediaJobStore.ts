@@ -1,12 +1,13 @@
 import type {PgPool} from '../agents/postgresQueue.ts';
 import {withTenant} from '../db/postgres/tenant.ts';
+import type {QueueStatus} from '../agents/queueStatus.ts';
 
 export type MediaStage='research'|'script'|'image'|'video'|'qa'|'complete'|'failed';
 export async function createMediaJob(pool:PgPool,input:{
   tenantId:string;idempotencyKey:string;publicationId?:string|null;payload:Record<string,unknown>;
 }){
   return withTenant(pool,{tenantId:input.tenantId},async client=>{
-    const r=await client.query<{id:string;stage:MediaStage;status:string}>(
+    const r=await client.query<{id:string;stage:MediaStage;status:QueueStatus}>(
       `INSERT INTO media_jobs(tenant_id,publication_id,idempotency_key,stage,input)
        VALUES($1,$2,$3,'research',$4::jsonb)
        ON CONFLICT(tenant_id,idempotency_key) DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key
