@@ -127,12 +127,54 @@ export async function audit(ownerId:string,event:string,details:Record<string,un
     );
   });
 }
+export interface WorkerScalingInput {
+  backlog:number;
+  activeWorkers:number;
+  maxWorkers:number;
+  tasksPerWorker:number;
+  humanApprovalGranted?:boolean;
+}
+export function calculateWorkerScalingPlan(input:WorkerScalingInput){
+  for(const [value,code] of [
+    [input.backlog,'WORKER_BACKLOG_INVALID'],
+    [input.activeWorkers,'WORKER_ACTIVE_COUNT_INVALID'],
+    [input.maxWorkers,'WORKER_MAX_REPLICAS_INVALID'],
+    [input.tasksPerWorker,'WORKER_BACKLOG_THRESHOLD_INVALID']
+  ] as const){
+    if(!Number.isSafeInteger(value)||value<0)throw new Error(code);
+  }
+  if(input.maxWorkers<1||input.maxWorkers>64||input.tasksPerWorker<1)
+    throw new Error('WORKER_SCALING_POLICY_INVALID');
+  const activeWorkers=Math.min(input.activeWorkers,input.maxWorkers);
+  const desiredWorkers=Math.min(input.maxWorkers,Math.max(1,Math.ceil(input.backlog/input.tasksPerWorker)));
+  const scaleRequested=input.backlog>=input.tasksPerWorker&&desiredWorkers>activeWorkers;
+  const approved=scaleRequested&&input.humanApprovalGranted===true;
+  return {
+    backlog:input.backlog,activeWorkers,maxWorkers:input.maxWorkers,desiredWorkers,
+    additionalWorkers:scaleRequested?desiredWorkers-activeWorkers:0,
+    scaleRequested,requiresHumanApproval:scaleRequested&&!approved,
+    status:!scaleRequested?'within_capacity' as const:approved?'approved_for_host_action' as const:'approval_required' as const
+  };
+}
 export async function hrStatus(ownerId:string){
   const queue=await queueSnapshot(ownerId);
+  const workers=await workerList(ownerId);
+  const activeWorkers=workers.filter(worker=>worker.state==='running'&&
+    Date.parse(String(worker.heartbeat_at||''))>=Date.now()-90_000).length;
+  const rawMax=Number(process.env.NEXORA_WORKER_MAX_REPLICAS||4);
+  if(!Number.isSafeInteger(rawMax)||rawMax<1||rawMax>64)
+    throw new Error('NEXORA_WORKER_MAX_REPLICAS must be an integer from 1 to 64.');
+  const backlog=Number(queue.queued||0)+Number(queue.pending||0)+Number(queue.retry_wait||0);
+  const scalingTelemetry=calculateWorkerScalingPlan({
+    backlog,activeWorkers,maxWorkers:rawMax,
+    tasksPerWorker:Math.max(1,DEFAULT_AGENT_POLICY.backlogScaleThreshold),
+    humanApprovalGranted:false
+  });
   return {
     queue,policy:DEFAULT_AGENT_POLICY,
-    scaling:(queue.queued||0)>=DEFAULT_AGENT_POLICY.backlogScaleThreshold?'scale_requested':'within_capacity',
-    execution:'PostgreSQL-backed request-driven dispatch; continuous runtime requires a persistent worker host.'
+    scaling:scalingTelemetry.scaleRequested?'scale_requested':'within_capacity',
+    scalingTelemetry,
+    execution:'PostgreSQL-backed request-driven dispatch; host replica changes require human approval and a persistent worker host.'
   };
 }
 
