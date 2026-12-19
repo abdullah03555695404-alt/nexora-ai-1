@@ -47,6 +47,7 @@ export class PostgresAuthRepository {
     const client=await this.pool.connect();
     try{
       await client.query('BEGIN');
+      await client.query("SELECT set_config('app.user_id',$1,true)",[input.id]);
       const created=await client.query<AuthUser>(
         "INSERT INTO users(id,email,name,password_hash,role,status) VALUES($1,lower($2),$3,$4,'member','active') RETURNING id,email,name,password_hash,role,status,daily_limit_override,created_at",
         [required(input.id,'USER_ID'),required(input.email,'EMAIL'),required(input.name,'NAME'),required(input.passwordHash,'PASSWORD_HASH')]);
@@ -76,16 +77,29 @@ export class PostgresAuthRepository {
     return r.rows[0]?publicUser(r.rows[0]):null;
   }
   async updateUser(id:string,patch:{name?:string;role?:AuthRole;status?:AuthStatus;dailyLimitOverride?:number|null}):Promise<PublicAuthUser|null> {
-    const r=await this.pool.query<AuthUser>(
-      "UPDATE users SET name=COALESCE($2,name),role=COALESCE($3,role),status=COALESCE($4,status),daily_limit_override=CASE WHEN $5 THEN $6 ELSE daily_limit_override END WHERE id=$1 RETURNING id,email,name,password_hash,role,status,daily_limit_override,created_at",
-      [required(id,'USER_ID'),patch.name??null,patch.role??null,patch.status??null,Object.hasOwn(patch,'dailyLimitOverride'),patch.dailyLimitOverride??null]);
-    return r.rows[0]?publicUser(r.rows[0]):null;
+    const client=await this.pool.connect();
+    try{
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.user_id',$1,true)",[required(id,'USER_ID')]);
+      const r=await client.query<AuthUser>(
+        "UPDATE users SET name=COALESCE($2,name),role=COALESCE($3,role),status=COALESCE($4,status),daily_limit_override=CASE WHEN $5 THEN $6 ELSE daily_limit_override END WHERE id=$1 RETURNING id,email,name,password_hash,role,status,daily_limit_override,created_at",
+        [id,patch.name??null,patch.role??null,patch.status??null,Object.hasOwn(patch,'dailyLimitOverride'),patch.dailyLimitOverride??null]);
+      if(r.rows[0]&&patch.role){
+        await client.query('UPDATE tenant_memberships SET role=$2 WHERE user_id=$1',[id,patch.role]);
+      }
+      await client.query('COMMIT');
+      return r.rows[0]?publicUser(r.rows[0]):null;
+    }catch(error){
+      try{await client.query('ROLLBACK');}catch{/* preserve original error */}
+      throw error;
+    }finally{client.release();}
   }
   async deleteUser(id:string):Promise<boolean> {
     const client=await this.pool.connect();
     try{
       await client.query('BEGIN');
-      await client.query('DELETE FROM tenant_memberships WHERE user_id=$1',[required(id,'USER_ID')]);
+      await client.query("SELECT set_config('app.user_id',$1,true)",[required(id,'USER_ID')]);
+      await client.query('DELETE FROM tenant_memberships WHERE user_id=$1',[id]);
       const r=await client.query('DELETE FROM users WHERE id=$1',[id]);
       await client.query('COMMIT');
       return r.rowCount===1;
