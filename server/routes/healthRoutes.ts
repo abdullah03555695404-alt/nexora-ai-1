@@ -1,3 +1,4 @@
+import { notifyOpsAlert } from '../monitoring/alerts.ts';
 import { Router } from 'express';
 import { getPostgresPool } from '../db/postgres/pool.ts';
 
@@ -24,7 +25,8 @@ healthRoutes.get('/health', async (_req, res) => {
       databaseTime: result.rows[0]?.database_time ?? null,
       checkedAt
     });
-  } catch {
+  } catch (error) {
+    void notifyOpsAlert('database_health_degraded', error instanceof Error ? error.name : 'unknown database error');
     res.status(503).json({
       status: 'degraded',
       service: 'nexora-ai',
