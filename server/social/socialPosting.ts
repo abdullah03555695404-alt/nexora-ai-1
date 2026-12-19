@@ -19,6 +19,16 @@ const PUBLISHED_HOSTS:Record<SocialPlatform,string[]>={
   x:['x.com','twitter.com']
 };
 const hash=(token:string)=>createHash('sha256').update(token).digest('hex');
+export function reviewSocialContent(platform:SocialPlatform,content:Record<string,unknown>){
+ const body=String(content.text||content.caption||'').trim();
+ const reasons:string[]=[];
+ const maxChars:Record<SocialPlatform,number>={youtube:5000,tiktok:2200,instagram:2200,facebook:63206,x:280};
+ if(!body)reasons.push('POST_TEXT_REQUIRED');
+ if(body.length>maxChars[platform])reasons.push('PLATFORM_TEXT_LIMIT_EXCEEDED');
+ if(Object.keys(content).length>30||JSON.stringify(content).length>200000)reasons.push('POST_PAYLOAD_TOO_LARGE');
+ if(/(?:buy|sell|download)\\s+(?:stolen|counterfeit|weapon|explosive)|\\bguaranteed\\s+(?:cure|profit|returns)\\b/i.test(body))reasons.push('PROHIBITED_OR_MISLEADING_CLAIM_REQUIRES_REVIEW');
+ return {status:reasons.length?'blocked' as const:'passed' as const,reasons};
+}
 const retryDelay=(attempt:number)=>Math.min(6*60*60_000,1000*30*2**Math.max(0,attempt-1));
 
 function confirmationBase(){
@@ -39,10 +49,10 @@ export async function queueSocialPost(pool:PgPool,input:{
   const result=await withTenant(pool,{tenantId:input.tenantId},async client=>{
     const inserted=await client.query<{id:string;status:string}>(
       `INSERT INTO social_posts(tenant_id,publication_id,platform,idempotency_key,content,status,confirmation_token_hash)
-       VALUES($1,$2,$3,$4,$5::jsonb,'pending',$6)
+       VALUES($1,$2,$3,$4,$5::jsonb,CASE WHEN $7='passed' THEN 'pending' ELSE 'blocked' END,$6)
        ON CONFLICT(tenant_id,idempotency_key) DO NOTHING
        RETURNING id,status`,
-      [input.tenantId,input.publicationId||null,input.platform,input.idempotencyKey,JSON.stringify(input.content),hash(token)]
+      [input.tenantId,input.publicationId||null,input.platform,input.idempotencyKey,JSON.stringify(input.content),hash(token),review.status]
     );
     if(inserted.rowCount===0){
       const existing=await client.query<{id:string;status:string}>(
@@ -66,7 +76,7 @@ export async function confirmSocialPost(pool:PgPool,input:{
   return withTenant(pool,{tenantId:input.tenantId},async client=>{
     const r=await client.query(
       `UPDATE social_posts SET status='approved',confirmation_token_hash=NULL,updated_at=now()
-       WHERE tenant_id=$1 AND id=$2 AND status='pending' AND confirmation_token_hash=$3
+       WHERE tenant_id=$1 AND id=$2 AND status='pending' AND policy_status='passed' AND confirmation_token_hash=$3
        RETURNING id,platform,status`,
       [input.tenantId,input.postId,digest]
     );
@@ -75,13 +85,25 @@ export async function confirmSocialPost(pool:PgPool,input:{
   });
 }
 
-export async function publishOneSocialPost(
+
+export async function scheduleApprovedSocialPost(pool:PgPool,input:{tenantId:string;postId:string;scheduledAt:string}){
+ const when=new Date(input.scheduledAt);
+ if(!Number.isFinite(when.getTime())||when.getTime()<Date.now()-60000||when.getTime()>Date.now()+365*86400000)throw new Error('SCHEDULE_TIME_OUT_OF_RANGE');
+ return withTenant(pool,{tenantId:input.tenantId},async client=>{
+  const r=await client.query(`UPDATE social_posts SET scheduled_at=$1,available_at=$1,updated_at=now()
+   WHERE tenant_id=$2 AND id=$3 AND status='approved' AND policy_status='passed'
+   RETURNING id,platform,status,scheduled_at`,[when.toISOString(),input.tenantId,input.postId]);
+  if(r.rowCount!==1)throw new Error('POST_MUST_BE_POLICY_CLEARED_AND_APPROVED_BEFORE_SCHEDULING');
+  return r.rows[0];
+ });
+}
+\nexport async function publishOneSocialPost(
   pool:PgPool,tenantId:string,adapters:SocialAdapters
 ){
   const post=await withTenant(pool,{tenantId},async client=>{
     const r=await client.query<{id:string;platform:SocialPlatform;content:Record<string,unknown>;attempts:number}>(
       `SELECT id,platform,content,attempts FROM social_posts
-       WHERE tenant_id=$1 AND status='approved' AND available_at<=now()
+       WHERE tenant_id=$1 AND status='approved' AND policy_status='passed' AND available_at<=now()
        ORDER BY created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED`,
       [tenantId]
     );
