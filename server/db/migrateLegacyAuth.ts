@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {db,getPersistentSessionSecret} from './sqlite.ts';
 import {env} from '../config/env.ts';
@@ -71,7 +72,7 @@ export async function migrateLegacyAuth(apply=false){
   }finally{client.release();}
 }
 
-if(process.argv[1]&&fileURLToPath(import.meta.url)===new URL('file://'+process.argv[1]).href){
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   migrateLegacyAuth(process.argv.includes('--apply'))
     .then(result=>process.stdout.write(JSON.stringify(result)+'\\n'))
     .catch(error=>{process.stderr.write((error instanceof Error?error.message:'Auth migration failed')+'\\n');process.exitCode=1;});
