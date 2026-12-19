@@ -85,7 +85,8 @@ export class PostgresAuthRepository {
         "UPDATE users SET name=COALESCE($2,name),role=COALESCE($3,role),status=COALESCE($4,status),daily_limit_override=CASE WHEN $5 THEN $6 ELSE daily_limit_override END WHERE id=$1 RETURNING id,email,name,password_hash,role,status,daily_limit_override,created_at",
         [id,patch.name??null,patch.role??null,patch.status??null,Object.hasOwn(patch,'dailyLimitOverride'),patch.dailyLimitOverride??null]);
       if(r.rows[0]&&patch.role){
-        await client.query('UPDATE tenant_memberships SET role=$2 WHERE user_id=$1',[id,patch.role]);
+        const membership=await client.query('UPDATE tenant_memberships SET role=$2 WHERE user_id=$1',[id,patch.role]);
+        if(membership.rowCount!==1)throw new Error('TENANT_MEMBERSHIP_NOT_FOUND');
       }
       await client.query('COMMIT');
       return r.rows[0]?publicUser(r.rows[0]):null;
