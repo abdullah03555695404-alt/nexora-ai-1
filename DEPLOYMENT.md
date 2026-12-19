@@ -54,6 +54,22 @@ Choose any Node 22 or Docker host:
 
 ---
 
+
+## 6. Persistent Worker, Restart & Monitoring
+
+Vercel request functions are not a continuously running worker host. Durable queue processing and scheduled social publishing require a separate always-on Node/Docker worker host with PostgreSQL configured.
+
+The repository includes `compose.worker.yml`. On a Docker host, provide a private `.env` file with `DATABASE_URL`, `PG_SSL`, and required server-side provider credentials, then run:
+
+```bash
+docker compose -f compose.worker.yml up -d --build
+docker compose -f compose.worker.yml logs -f nexora-worker
+```
+
+The Compose service uses `restart: unless-stopped`; fatal worker errors exit non-zero so the container runtime can restart it. This restart policy only applies after the worker is actually deployed to a Docker host. Keep `.env` out of Git.
+
+Health endpoints: `GET /api/health/live` checks process liveness; `GET /api/health` checks PostgreSQL readiness. Optional alert delivery uses one HTTPS webhook value: `NEXORA_ALERT_WEBHOOK_URL`. Alerts are deduplicated and contain only event names and short error categories, not request bodies or credentials.
+
 ## 5. Pre-Launch Checklist
 
 - [ ] `npm run lint` and `npm run build` pass with zero errors.
