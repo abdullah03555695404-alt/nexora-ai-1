@@ -89,6 +89,8 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
     assert.ok(second.skipped.includes('006_canonical_queue_running'));
     assert.ok(second.skipped.includes('007_canonical_agent_run_states'));
     assert.ok(second.skipped.includes('008_distributed_alert_throttle'));
+    assert.ok(second.skipped.includes('009_auth_schema'));
+    assert.ok(second.skipped.includes('010_tenant_control_plane'));
     const {claimDistributedAlertSlot}=await import('../monitoring/alerts.ts');
     const alertKey='integration-alert-'+suffix;
     const alertClaims=await Promise.all([
