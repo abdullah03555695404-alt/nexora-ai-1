@@ -44,7 +44,7 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
     assert.ok(second.skipped.includes('005_facebook_oauth_storage'));
     assert.ok(second.skipped.includes('006_canonical_queue_running'));
     assert.ok(second.skipped.includes('007_canonical_agent_run_states'));
-    const agentStatusConstraint=await pool.query<{definition:string}>(\"SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='company_agent_runs'::regclass AND conname='company_agent_runs_status_check'\");
+    const agentStatusConstraint=await pool.query<{definition:string}>("SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='company_agent_runs'::regclass AND conname='company_agent_runs_status_check'");
     assert.match(agentStatusConstraint.rows[0]?.definition||'',/succeeded.*dead_letter/);
     const legacyLeases=await pool.query<{count:string}>("SELECT count(*)::text AS count FROM tasks WHERE state='leased'");
     assert.equal(legacyLeases.rows[0]?.count,'0');
