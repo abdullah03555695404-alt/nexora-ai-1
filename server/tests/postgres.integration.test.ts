@@ -61,7 +61,7 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
         {access_token:'long-test-user-token',expires_in:3600},
         {data:[{id:'1234567890',access_token:'encrypted-page-token'}]}
       ];
-      globalThis.fetch=(async()=>new Response(JSON.stringify(responses.shift()),{status:200,headers:{'content-type':'application/json'}})) as typeof fetch;
+      globalThis.fetch=(async()=>new Response(JSON.stringify(responses.shift()??{}),{status:200,headers:{'content-type':'application/json'}})) as typeof fetch;
       const connected=await oauth.completeFacebookOAuth('one-time-test-code',state);
       assert.equal(connected.connected,true);
       assert.equal(await oauth.getStoredFacebookPageToken(),'encrypted-page-token');
@@ -73,7 +73,7 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
         {access_token:'refreshed-user-token',expires_in:3600},
         {data:[{id:'1234567890',access_token:'refreshed-page-token'}]}
       ];
-      globalThis.fetch=(async()=>new Response(JSON.stringify(refreshResponses.shift()),{status:200,headers:{'content-type':'application/json'}})) as typeof fetch;
+      globalThis.fetch=(async()=>new Response(JSON.stringify(refreshResponses.shift()??{}),{status:200,headers:{'content-type':'application/json'}})) as typeof fetch;
       const refreshed=await oauth.refreshFacebookPageToken(ownerId);
       assert.equal(refreshed.refreshed,true);
       assert.equal(await oauth.getStoredFacebookPageToken(),'refreshed-page-token');
