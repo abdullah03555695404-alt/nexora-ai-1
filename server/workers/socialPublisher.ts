@@ -3,11 +3,15 @@ import {notifyOpsAlert} from '../monitoring/alerts.ts';
 import {listTenantIdsForWorker} from '../db/postgres/tenantIdentity.ts';
 import {publishOneSocialPost} from '../social/socialPosting.ts';
 import {createSocialGatewayAdapters} from '../social/socialGatewayAdapter.ts';
+import {createFacebookPageAdapter} from '../social/facebookGraphAdapter.ts';
+import {blockedSocialAdapters} from '../social/socialPosting.ts';
 export async function startSocialPublisher(signal:AbortSignal,workerId='nexora-social-publisher'){
  const pollMs=Math.max(2000,Math.min(60000,Number(process.env.NEXORA_SOCIAL_POLL_MS)||10000));
  while(!signal.aborted){
   try{
-   const pool=await getPostgresPool();const adapters=createSocialGatewayAdapters();
+   const pool=await getPostgresPool();
+   const gatewayReady=Boolean(process.env.NEXORA_SOCIAL_GATEWAY_URL?.trim()&&process.env.NEXORA_SOCIAL_GATEWAY_API_KEY?.trim());
+   const adapters=gatewayReady?createSocialGatewayAdapters():{...blockedSocialAdapters(),facebook:createFacebookPageAdapter()};
    const tenants=await listTenantIdsForWorker(pool);let didWork=false;
    for(const tenantId of tenants){if(signal.aborted)break;const result=await publishOneSocialPost(pool,tenantId,adapters);if(result.status!=='idle')didWork=true;}
    if(!didWork)await new Promise<void>(resolve=>{const timer=setTimeout(resolve,pollMs);signal.addEventListener('abort',()=>{clearTimeout(timer);resolve();},{once:true});});
