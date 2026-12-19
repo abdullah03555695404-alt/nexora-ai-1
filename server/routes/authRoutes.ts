@@ -43,9 +43,9 @@ function publicAuthUser(user:import('../db/postgres/authRepository.ts').PublicAu
   return {id:user.id,email:user.email,name:user.name,role:user.role,status:user.status,
     daily_limit_override:user.daily_limit_override,created_at:user.created_at};
 }
-function postgresSessionResponse(req:AuthedRequest,res:Response,session:{token:string;expiresAt:Date},user:import('../db/postgres/authRepository.ts').PublicAuthUser) {
+function postgresSessionResponse(req:AuthedRequest,res:Response,session:{token:string;expiresAt:Date},user:import('../db/postgres/authRepository.ts').PublicAuthUser,status=200) {
   setSessionCookie(req,res,session.token,session.expiresAt.getTime());
-  res.json({token:session.token,expiresAt:session.expiresAt.getTime(),user:publicAuthUser(user),limits:getRateLimits(user.role,user.daily_limit_override)});
+  res.status(status).json({token:session.token,expiresAt:session.expiresAt.getTime(),user:publicAuthUser(user),limits:getRateLimits(user.role,user.daily_limit_override)});
 }
 
 // PostgreSQL-first Auth routes. The SQLite handlers below remain as an explicit
@@ -70,8 +70,7 @@ authRoutes.post('/register',rateLimitAuth,postgresRoute(async(req,res)=>{
   try {
     const user=await repository.createUser({id:crypto.randomUUID(),email:email.value,name:name.value,passwordHash:(await import('../db/postgres/authRepository.ts')).hashPassword(password.value)});
     const session=await repository.createSession(user.id);
-    postgresSessionResponse(req,res,session,user);
-    res.status(201);
+    postgresSessionResponse(req,res,session,user,201);
   } catch(error) {
     const code=error&&typeof error==='object'&&'code' in error?String((error as {code?:unknown}).code):'';
     if(code==='23505'){res.status(409).json({error:'An account with this email already exists.'});return;}
