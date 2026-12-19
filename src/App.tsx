@@ -1657,37 +1657,12 @@ export default function App() {
     }
   };
 
-  const handleGoogleSignIn = async (overrideEmail?: string, overrideName?: string) => {
-    setAuthError('');
-    setAuthBusy(true);
-    try {
-      const email = overrideEmail || authEmail || 'user@gmail.com';
-      const name = overrideName || authName || email.split('@')[0] || 'Google User';
-      const googleId = `google-${btoa(email).slice(0, 16)}`;
-
-      const resp = await apiFetch('/api/auth/google', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, name, googleId, picture: '' }),
-      });
-      const data = (await resp.json()) as { token?: string; user?: UserProfile; error?: string };
-      if (!resp.ok || !data.user) {
-        throw new Error(data.error || 'Google authentication failed. Please check configuration.');
-      }
-      const tok = data.token || null;
-      setAuthToken(tok);
-      setUser(data.user);
-      setAuthModalOpen(false);
-      void (async () => {
-        await syncLocalGuestDataToCloud(tok);
-        await syncDownFromCloud(tok);
-        await refreshPlatformStatus(tok);
-      })();
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Google Sign-In error.');
-    } finally {
-      setAuthBusy(false);
-    }
+  const handleGoogleSignIn = async () => {
+    setAuthError(
+      lang === 'ur'
+        ? 'گوگل سائن اِن عارضی طور پر بند ہے؛ محفوظ Google تصدیق کی سرور ترتیب ابھی مکمل نہیں ہوئی۔'
+        : 'Google Sign-In is temporarily unavailable until secure server-side Google credential verification is configured.'
+    );
   };
 
   const handleSignOut = async () => {
