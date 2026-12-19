@@ -12,7 +12,8 @@
     "lint": "tsc --noEmit",
     "test": "tsx --test server/tests/*.test.ts",
     "worker": "tsx server/workers/main.ts",
-    "migrate:legacy-agent-tasks": "tsx server/agents/migrateLegacyAgentTasks.ts"
+    "migrate:legacy-agent-tasks": "tsx server/agents/migrateLegacyAgentTasks.ts",
+    "migrate:postgres": "tsx server/db/postgres/migrate.ts"
   },
   "dependencies": {
     "@ffmpeg/core": "^0.12.10",
