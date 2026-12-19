@@ -131,6 +131,10 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
       });
       assert.equal(reservation.id,duplicateReservation.id,'budget reservation is idempotent');
       await assert.rejects(reserveTenantBudget(pool,{
+        tenantId:tenantA,idempotencyKey:'budget-reserve-'+suffix,
+        estimatedCostMicros:599,estimatedTokens:60
+      }),/BUDGET_IDEMPOTENCY_KEY_CONFLICT/);
+      await assert.rejects(reserveTenantBudget(pool,{
         tenantId:tenantA,idempotencyKey:'budget-over-cap-'+suffix,
         estimatedCostMicros:401,estimatedTokens:0
       }),/TENANT_DAILY_SPEND_BUDGET_EXCEEDED/);
