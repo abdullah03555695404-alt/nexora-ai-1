@@ -49,6 +49,13 @@ export async function migrateLegacyAuth(apply=false){
         if(match.rows[0]){idMap.set(user.id,match.rows[0].id);summary.usersMatched++;}
       }
     }
+    for(const legacyUser of users){
+      const mapped=idMap.get(legacyUser.id);
+      if(!mapped)continue;
+      await client.query(
+        "INSERT INTO tenant_memberships(user_id,tenant_id,role) SELECT $1,id,$2 FROM tenants WHERE slug='legacy-default' ON CONFLICT(user_id) DO NOTHING",
+        [mapped,legacyUser.role==='admin'?'admin':'member']);
+    }
     if(sessionsCompatible){
       for(const session of sessions){
         const mapped=idMap.get(session.user_id);
