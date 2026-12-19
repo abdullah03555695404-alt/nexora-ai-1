@@ -299,6 +299,7 @@ describe('NEXORA AI Security, Multi-AI Failover, Auth, RBAC, Builder & Storage S
       });
 
       assert.equal(result.text, 'Image understood.');
+      assert.equal(capturedBody?.model, 'google/gemma-3-27b-it:free');
       const messages = capturedBody?.messages as Array<{ role: string; content: unknown }>;
       const userMessage = messages.find((message) => message.role === 'user');
       assert.ok(Array.isArray(userMessage?.content));
