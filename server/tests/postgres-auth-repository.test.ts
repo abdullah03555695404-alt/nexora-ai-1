@@ -91,7 +91,7 @@ test('user and admin-config CRUD use parameterized PostgreSQL statements',async(
 });
 test('session revoke and expired-session cleanup are parameterized',async()=>{
   const calls:Array<{sql:string;params:unknown[]}>= [];
-  const pool=mockPool((sql,params)=>{calls.push({sql,params});return {rows:[],rowCount:sql.startsWith('DELETE')?2:1};});
+  const pool=mockPool((sql,params)=>{calls.push({sql,params});return {rows:[],rowCount:sql.includes('token_hash=$1')?1:2};});
   const repo=new PostgresAuthRepository(pool,{sessionSecret:'cleanup-test-secret'});
   assert.equal(await repo.revokeSession('opaque-session'),true);
   assert.equal(await repo.cleanupExpiredSessions(),2);
