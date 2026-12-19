@@ -42,3 +42,27 @@ test('repository rejects missing session secret before database access',()=>{
   const pool=mockPool(()=>({rows:[],rowCount:0}));
   assert.throws(()=>new PostgresAuthRepository(pool,{sessionSecret:''}),/SESSION_SECRET_REQUIRED/);
 });
+
+test('session remains discoverable after repository recreation (mock restart simulation)',async()=>{
+  let stored:{tokenHash:string;userId:string;expiresAt:Date}|null=null;
+  const pool:PgPool={
+    async connect(){throw new Error('NOT_USED');},
+    async query<T=Record<string,unknown>>(sql:string,params:unknown[]=[]):Promise<PgResult<T>>{
+      if(sql.startsWith('INSERT INTO sessions')){stored={tokenHash:String(params[0]),userId:String(params[1]),expiresAt:params[2] as Date};return {rows:[],rowCount:1};}
+      if(sql.includes('FROM sessions s JOIN users u')){
+        if(stored&&stored.tokenHash===params[0]&&stored.expiresAt.getTime()>Date.now()){
+          return {rows:[{token_hash:stored.tokenHash,user_id:stored.userId,expires_at:stored.expiresAt.toISOString(),session_created_at:new Date().toISOString(),id:stored.userId,email:'restart@example.invalid',name:'Restart Test',password_hash:'opaque-test-hash',role:'member',status:'active',daily_limit_override:null,created_at:new Date().toISOString()}] as T[],rowCount:1};
+        }
+        return {rows:[],rowCount:0};
+      }
+      throw new Error('UNEXPECTED_QUERY');
+    }
+  };
+  const firstProcess=new PostgresAuthRepository(pool,{sessionSecret:'restart-test-secret'});
+  const created=await firstProcess.createSession('restart-user');
+  const secondProcess=new PostgresAuthRepository(pool,{sessionSecret:'restart-test-secret'});
+  const restored=await secondProcess.findSession(created.token);
+  assert.equal(restored?.user.id,'restart-user');
+  assert.equal(restored?.session.token_hash,created.tokenHash);
+  assert.equal('password_hash' in (restored?.user||{}),false);
+});
