@@ -35,6 +35,7 @@ export async function migrateLegacyAuth(apply=false){
   const pool=await getPostgresPool(),client=await pool.connect();
   try{
     await client.query('BEGIN');
+    await client.query("SELECT set_config('app.worker_control','true',true)");
     const idMap=new Map<string,string>();
     for(const user of users){
       const email=user.email.trim().toLowerCase();
