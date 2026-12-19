@@ -37,7 +37,7 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
   const keys=[randomUUID(),randomUUID()];
   const taskIds:string[]=[];
   try{
-    const createdAuthUser=await authRepo.createUser({
+    const {user:createdAuthUser,session:authSession}=await authRepo.createUserWithSession({
       id:authUserId,email:authUserId+'@example.test',name:'Auth Integration',
       passwordHash:hashPassword('integration-test-password')
     });
@@ -45,7 +45,6 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
     assert.equal(verifyPassword('integration-test-password',
       (await authRepo.findUserByEmail(authUserId+'@example.test'))!.password_hash),true);
     assert.equal((await authRepo.findUserById(authUserId))?.email,authUserId+'@example.test');
-    const authSession=await authRepo.createSession(authUserId);
     assert.equal((await authRepo.findSession(authSession.token))?.user.id,authUserId);
     assert.equal(await authRepo.revokeSessionHash(authSession.tokenHash),true);
     assert.equal(await authRepo.findSession(authSession.token),null);
