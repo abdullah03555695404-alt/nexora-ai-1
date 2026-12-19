@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import {db} from '../db/sqlite.ts';
 
 type StoredToken = {ciphertext:string;iv:string;tag:string;expiresAt:number};
-const usedStates=new Map<string,number>();
+
 function credentials(){
  const appId=process.env.FB_APP_ID?.trim(),appSecret=process.env.FB_APP_SECRET?.trim();
  const pageId=process.env.FB_PAGE_ID?.trim(),redirect=process.env.PUBLIC_BASE_URL?.trim();
@@ -28,9 +28,14 @@ function consumeState(state:string){
  if(supplied.length!==expected.length||!crypto.timingSafeEqual(supplied,expected))throw new Error('FACEBOOK_OAUTH_STATE_INVALID');
  let data:{userId:string;nonce:string;iat:number};try{data=JSON.parse(Buffer.from(payload,'base64url').toString())}catch{throw new Error('FACEBOOK_OAUTH_STATE_INVALID')}
  if(!data.userId||!data.nonce||!Number.isFinite(data.iat)||Date.now()-data.iat>10*60_000||data.iat>Date.now()+30_000)throw new Error('FACEBOOK_OAUTH_STATE_EXPIRED');
- if(usedStates.has(data.nonce))throw new Error('FACEBOOK_OAUTH_STATE_REPLAYED');
- usedStates.set(data.nonce,Date.now()+10*60_000);
- for(const [nonce,expires] of usedStates)if(expires<Date.now())usedStates.delete(nonce);
+ db.prepare(`CREATE TABLE IF NOT EXISTS facebook_oauth_states(
+  nonce TEXT PRIMARY KEY,expires_at INTEGER NOT NULL)`).run();
+ db.prepare('DELETE FROM facebook_oauth_states WHERE expires_at < ?').run(Date.now());
+ try {
+  db.prepare('INSERT INTO facebook_oauth_states(nonce,expires_at) VALUES(?,?)').run(data.nonce,Date.now()+10*60_000);
+ } catch {
+  throw new Error('FACEBOOK_OAUTH_STATE_REPLAYED');
+ }
  return data.userId;
 }
 function encryptToken(token:string,key:Buffer){
