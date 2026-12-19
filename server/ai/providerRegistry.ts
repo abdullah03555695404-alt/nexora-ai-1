@@ -47,6 +47,56 @@ export interface ChatTurn {
   imageMimeType?: string;
 }
 
+export const MAX_CHAT_IMAGE_BYTES = 8 * 1024 * 1024;
+
+export function validateChatImages(turns: unknown[]): { status: 400 | 413; message: string } | null {
+  for (const item of turns) {
+    if (!item || typeof item !== 'object') {
+      return { status: 400, message: 'Each message must be a valid object.' };
+    }
+    const turn = item as ChatTurn;
+    if (turn.imageBase64 === undefined || turn.imageBase64 === '') continue;
+    if (typeof turn.imageBase64 !== 'string') {
+      return { status: 400, message: 'Image data must be a base64 string.' };
+    }
+    const mimeType = (turn.imageMimeType || '').toLowerCase();
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(mimeType)) {
+      return { status: 400, message: 'Unsupported or missing image MIME type.' };
+    }
+    const encoded = turn.imageBase64;
+    if (encoded.length > Math.ceil(MAX_CHAT_IMAGE_BYTES / 3) * 4) {
+      return { status: 413, message: 'Image exceeds the 8 MB limit.' };
+    }
+    if (encoded.length % 4 !== 0) {
+      return { status: 400, message: 'Image data must be valid base64.' };
+    }
+    const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0;
+    const decodedBytes = (encoded.length / 4) * 3 - padding;
+    if (decodedBytes > MAX_CHAT_IMAGE_BYTES) {
+      return { status: 413, message: 'Image exceeds the 8 MB limit.' };
+    }
+    // Validate in a bounded, linear scan. Large regex matches can overflow
+    // the JavaScript regexp engine's stack on multi-megabyte image payloads.
+    const dataEnd = encoded.length - padding;
+    for (let i = 0; i < dataEnd; i += 1) {
+      const code = encoded.charCodeAt(i);
+      const valid =
+        (code >= 65 && code <= 90) ||
+        (code >= 97 && code <= 122) ||
+        (code >= 48 && code <= 57) ||
+        code === 43 ||
+        code === 47;
+      if (!valid) {
+        return { status: 400, message: 'Image data must be valid base64.' };
+      }
+    }
+    if (padding > 0 && encoded.slice(dataEnd).length !== padding) {
+      return { status: 400, message: 'Image data must be valid base64.' };
+    }
+  }
+  return null;
+}
+
 export interface FailoverMeta {
   requestedProvider: ProviderSelectId;
   failoverUsed: boolean;
@@ -382,10 +432,29 @@ async function runOpenAiCompatible(params: {
 }): Promise<{ text: string; model: string }> {
   const messages = [
     { role: 'system', content: params.systemInstruction },
-    ...params.turns.map((t) => ({
-      role: t.role,
-      content: t.text,
-    })),
+    ...params.turns.map((turn) => {
+      if (!turn.imageBase64) {
+        return { role: turn.role, content: turn.text };
+      }
+
+      const mimeType = (turn.imageMimeType || '').toLowerCase();
+      if (!/^image\/(png|jpeg|webp|gif)$/.test(mimeType)) {
+        throw new Error('Unsupported image MIME type for external provider.');
+      }
+
+      return {
+        role: turn.role,
+        content: [
+          { type: 'text', text: turn.text || ' ' },
+          {
+            type: 'image_url',
+            image_url: {
+              url: `data:${mimeType};base64,${turn.imageBase64}`,
+            },
+          },
+        ],
+      };
+    }),
   ];
 
   const useStream = Boolean(params.onChunk);
@@ -479,7 +548,10 @@ async function generateSingleProviderReply(params: {
 
     if (params.provider === 'openrouter') {
       if (!env.openRouterApiKey) throw new Error('OPENROUTER_API_KEY is not configured on the server.');
-      const chosen = resolveProviderModel('openrouter', params.model);
+      const hasImageInput = params.turns.some((turn) => Boolean(turn.imageBase64));
+      const chosen = hasImageInput
+        ? 'google/gemma-3-27b-it:free'
+        : resolveProviderModel('openrouter', params.model);
       const res = await runOpenAiCompatible({
         url: 'https://openrouter.ai/api/v1/chat/completions',
         headers: { Authorization: `Bearer ${env.openRouterApiKey}` },
@@ -740,7 +812,10 @@ async function streamSingleProviderReply(params: {
 
     if (params.provider === 'openrouter') {
       if (!env.openRouterApiKey) throw new Error('OPENROUTER_API_KEY is not configured on the server.');
-      const chosen = resolveProviderModel('openrouter', params.model);
+      const hasImageInput = params.turns.some((turn) => Boolean(turn.imageBase64));
+      const chosen = hasImageInput
+        ? 'google/gemma-3-27b-it:free'
+        : resolveProviderModel('openrouter', params.model);
       const res = await runOpenAiCompatible({
         url: 'https://openrouter.ai/api/v1/chat/completions',
         headers: { Authorization: `Bearer ${env.openRouterApiKey}` },

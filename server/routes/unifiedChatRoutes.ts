@@ -20,6 +20,7 @@ import {
   PROVIDER_PRIORITY,
   sanitizeProviderError,
   streamProviderReply,
+  validateChatImages,
   type ChatTurn,
   type ProviderId,
   type ProviderSelectId,
@@ -658,6 +659,12 @@ unifiedChatRoutes.post('/unified-chat', rateLimitAi, async (req: AuthedRequest, 
 
   if (!Array.isArray(messages) || messages.length === 0) {
     res.status(400).json({ error: 'Message content is required.' });
+    return;
+  }
+
+  const imageValidation = validateChatImages(messages.slice(-16));
+  if (imageValidation) {
+    res.status(imageValidation.status).json({ error: imageValidation.message });
     return;
   }
 
