@@ -26,13 +26,18 @@ export async function reserveTenantBudget(pool:PgPool,input:BudgetRequest){
       'SELECT daily_spend_cap_micros,daily_token_cap FROM tenants WHERE id=$1 FOR UPDATE',[input.tenantId]
     );
     if(!tenant.rows[0])throw new Error('TENANT_NOT_FOUND');
-    const existing=await client.query<{id:string;state:string}>(
-      'SELECT id,state FROM budget_reservations WHERE tenant_id=$1 AND idempotency_key=$2 FOR UPDATE',
+    const existing=await client.query<{id:string;state:string;reserved_cost_micros:string;reserved_tokens:string;task_id:string|null}>(
+      'SELECT id,state,reserved_cost_micros::text,reserved_tokens::text,task_id FROM budget_reservations WHERE tenant_id=$1 AND idempotency_key=$2 FOR UPDATE',
       [input.tenantId,input.idempotencyKey]
     );
     if(existing.rows[0]){
-      if(existing.rows[0].state!=='reserved')throw new Error('BUDGET_RESERVATION_ALREADY_USED');
-      return existing.rows[0];
+      const row=existing.rows[0];
+      if(row.state!=='reserved')throw new Error('BUDGET_RESERVATION_ALREADY_USED');
+      if(Number(row.reserved_cost_micros)!==input.estimatedCostMicros||
+         Number(row.reserved_tokens)!==input.estimatedTokens||
+         (row.task_id||null)!==(input.taskId||null))
+        throw new Error('BUDGET_IDEMPOTENCY_KEY_CONFLICT');
+      return {id:row.id,state:row.state};
     }
     const [spent,reserved]=await Promise.all([
       client.query<{cost:string;tokens:string}>(
