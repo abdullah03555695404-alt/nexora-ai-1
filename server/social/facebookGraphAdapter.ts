@@ -13,7 +13,7 @@ function config() {
     throw new Error('FACEBOOK_CREDENTIALS_NOT_CONFIGURED: FB_APP_ID, FB_APP_SECRET, FB_PAGE_ID and FB_PAGE_ACCESS_TOKEN are required.');
   }
   if (!/^[0-9]{5,30}$/.test(pageId)) throw new Error('FACEBOOK_PAGE_ID_INVALID');
-  const version = (process.env.FB_GRAPH_API_VERSION || 'v23.0').trim();
+  const version = (process.env.FB_GRAPH_API_VERSION || 'v27.0').trim();
   if (!/^v[0-9]{1,2}\.0$/.test(version)) throw new Error('FACEBOOK_GRAPH_API_VERSION_INVALID');
   const mode = (process.env.FB_PUBLISH_MODE || 'development').trim().toLowerCase();
   if (mode !== 'development' && mode !== 'live') throw new Error('FB_PUBLISH_MODE_MUST_BE_DEVELOPMENT_OR_LIVE');
@@ -63,9 +63,12 @@ export function createFacebookPageAdapter(): SocialPlatformAdapter {
       debug.searchParams.set('access_token', appToken);
       const debugData = await request(debug);
       const tokenData = (debugData.data && typeof debugData.data === 'object') ? debugData.data as GraphObject : {};
+      const scopes = Array.isArray(tokenData.scopes) ? tokenData.scopes.map(String) : [];
+      const requiredScopes = ['pages_manage_posts', 'pages_read_engagement', 'pages_show_list'];
       if (tokenData.is_valid !== true || String(tokenData.app_id || '') !== c.appId) {
         throw new Error('FACEBOOK_PAGE_TOKEN_INVALID_OR_WRONG_APP');
       }
+      if (requiredScopes.some(scope => !scopes.includes(scope))) throw new Error('FACEBOOK_PAGE_TOKEN_MISSING_REQUIRED_PERMISSIONS');
 
       const page = new URL(`${c.version}/${encodeURIComponent(c.pageId)}`, 'https://graph.facebook.com/');
       page.searchParams.set('fields', 'id');
