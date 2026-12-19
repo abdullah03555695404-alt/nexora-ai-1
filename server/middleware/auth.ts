@@ -455,12 +455,21 @@ export function recordUsageLog(params: {
     // Never include request bodies, tokens, IP addresses, or credential values.
     void import('../db/postgres/pool.ts').then(async ({getPostgresPool}) => {
       const pool=await getPostgresPool();
-      await pool.query(
-        "INSERT INTO audit_logs(tenant_id,actor,event,entity_type,entity_id,details) SELECT COALESCE((SELECT tenant_id FROM tenant_memberships WHERE user_id=$2 LIMIT 1),(SELECT id FROM tenants WHERE slug='legacy-default')),$1,'usage.recorded','user',$2,$3::jsonb",
-        [params.userId || 'anonymous',params.userId || 'anonymous',
-          JSON.stringify({route:params.route,provider:params.provider,model:params.model,
-            status:params.status,latencyMs:Math.max(0,Math.round(params.latencyMs))})]
-      );
+      const client=await pool.connect();
+      try{
+        await client.query('BEGIN');
+        await client.query("SELECT set_config('app.worker_control','true',true)");
+        await client.query(
+          "INSERT INTO audit_logs(tenant_id,actor,event,entity_type,entity_id,details) SELECT COALESCE((SELECT tenant_id FROM tenant_memberships WHERE user_id=$2 LIMIT 1),(SELECT id FROM tenants WHERE slug='legacy-default')),$1,'usage.recorded','user',$2,$3::jsonb",
+          [params.userId || 'anonymous',params.userId || 'anonymous',
+            JSON.stringify({route:params.route,provider:params.provider,model:params.model,
+              status:params.status,latencyMs:Math.max(0,Math.round(params.latencyMs))})]
+        );
+        await client.query('COMMIT');
+      }catch(error){
+        try{await client.query('ROLLBACK');}catch{/* preserve original error */}
+        throw error;
+      }finally{client.release();}
     }).catch(() => { /* audit logging must not break the request */ });
     return;
   }
