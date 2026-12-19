@@ -4,6 +4,10 @@ import { getPostgresPool } from '../db/postgres/pool.ts';
 
 export const healthRoutes = Router();
 
+healthRoutes.get('/health/live', (_req, res) => {
+  res.status(200).json({ status: 'alive', service: 'nexora-ai', checkedAt: new Date().toISOString() });
+});
+
 healthRoutes.get('/health', async (_req, res) => {
   const checkedAt = new Date().toISOString();
 
