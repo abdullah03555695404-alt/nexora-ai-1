@@ -30,8 +30,8 @@ export async function runWorker(pool:PgPool,handlers:TaskHandlers,options:Worker
       if(!didWork)await delay(idleMs,undefined,{signal});
     }catch(error){
       if(signal.aborted)break;
-      const message=error instanceof Error?error.message:'unknown worker error';
-      process.stderr.write(`[worker] loop error: ${message.slice(0,300)}\\n`);
+      const errorType=error instanceof Error?error.name:'unknown_error';
+      process.stderr.write(`[worker] loop error: ${errorType.slice(0,80)}\\n`);
       void notifyOpsAlert('worker_loop_error', error instanceof Error ? error.name : 'unknown_error');
       await delay(Math.min(idleMax,Math.max(pollMs,idleMs*2)),undefined,{signal}).catch(()=>undefined);
     }
@@ -76,8 +76,8 @@ export async function runFairWorker(
       if(!work.some(Boolean))await delay(pollMs,undefined,{signal});
     }catch(error){
       if(signal.aborted)break;
-      const message=error instanceof Error?error.message:'unknown error';
-      process.stderr.write(`[tenant-worker] ${message.slice(0,240)}\\n`);
+      const errorType=error instanceof Error?error.name:'unknown_error';
+      process.stderr.write(`[tenant-worker] ${errorType.slice(0,80)}\\n`);
       void notifyOpsAlert('tenant_worker_error',error instanceof Error?error.name:'unknown_error');
       await delay(Math.min(15000,pollMs*3),undefined,{signal}).catch(()=>undefined);
     }
