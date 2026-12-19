@@ -47,6 +47,7 @@ export class PostgresAuthRepository {
     const client=await this.pool.connect();
     try{
       await client.query('BEGIN');
+      await client.query("SELECT set_config('app.worker_control','true',true)");
       await client.query("SELECT set_config('app.user_id',$1,true)",[input.id]);
       const created=await client.query<AuthUser>(
         "INSERT INTO users(id,email,name,password_hash,role,status) VALUES($1,lower($2),$3,$4,'member','active') RETURNING id,email,name,password_hash,role,status,daily_limit_override,created_at",
