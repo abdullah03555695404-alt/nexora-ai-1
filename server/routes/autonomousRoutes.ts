@@ -5,6 +5,7 @@ import {getPostgresPool} from '../db/postgres/pool.ts';
 import {resolveTenantIdForOwner} from '../db/postgres/tenantIdentity.ts';
 import {withTenant} from '../db/postgres/tenant.ts';
 import {orchestrateCompanyGoal} from '../agents/companyOrchestrator.ts';
+import {normalizeQueueStatus} from '../agents/queueStatus.ts';
 
 export const autonomousRoutes=Router();
 autonomousRoutes.use(requireAuth);
@@ -44,7 +45,7 @@ autonomousRoutes.get('/autonomous/runs/:id',async(req:AuthedRequest,res:Response
         'SELECT id,task_id,agent_key,status,input,output,provider,model,attempt,error,started_at,finished_at FROM company_agent_runs WHERE tenant_id=$1 AND company_run_id=$2 ORDER BY created_at',
         [tenantId,req.params.id]
       );
-      return {run:r.rows[0],agents:agents.rows};
+      return {run:r.rows[0],agents:agents.rows.map(agent=>({...agent,status:normalizeQueueStatus(agent.status)}))};
     });
     if(!run){res.status(404).json({error:'Company run not found.'});return;}
     res.json(run);
