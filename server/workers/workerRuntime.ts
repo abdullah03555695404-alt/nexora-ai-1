@@ -114,7 +114,7 @@ export async function startFairTenantWorker(
         [tenantId,workerId]
         ));
       }
-    })().catch(()=>process.stderr.write('[tenant-worker] heartbeat failed\\n'));
+    })().catch(()=>{process.stderr.write('[tenant-worker] heartbeat failed\\n');void notifyOpsAlert('tenant_worker_heartbeat_error','database_unavailable');});
   },30000);
   const running=runFairWorker(pool,handlers,options,controller.signal).finally(async()=>{
     clearInterval(heartbeat);
