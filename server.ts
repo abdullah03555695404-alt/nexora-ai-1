@@ -219,6 +219,6 @@ if (typeof customElements !== 'undefined' && !customElements.get('vite-error-ove
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start NEXORA AI server:', err);
+  console.error('Failed to start NEXORA AI server:', err instanceof Error ? err.name : 'unknown_error');
   process.exit(1);
 });
