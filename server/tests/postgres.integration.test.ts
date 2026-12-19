@@ -207,6 +207,8 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
     }catch(error){await control.query('ROLLBACK');throw error;}
     finally{control.release();}
     await withTenant(pool,{tenantId},client=>client.query('DELETE FROM tenants WHERE id=$1',[tenantId]));
+    await authRepo.deleteUser(authUserId).catch(()=>false);
+    await authRepo.deleteAdminConfig(authConfigKey).catch(()=>false);
     await closePostgresPool();
   }
  });
