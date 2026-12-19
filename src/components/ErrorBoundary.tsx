@@ -12,7 +12,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   }
 
   static getDerivedStateFromError(error: Error): State {
-    return { hasError: true, message: error.message || 'Unexpected render error.' };
+    return { hasError: true, message: 'The workspace encountered an unexpected error. Please retry; support diagnostics are recorded without exposing internal details.' };
   }
 
   render() {
