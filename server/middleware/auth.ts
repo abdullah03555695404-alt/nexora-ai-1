@@ -255,21 +255,66 @@ export function resolveAuthFromToken(
   };
 }
 
-export function attachAuth(req: AuthedRequest, _res: Response, next: NextFunction): void {
+export async function attachAuth(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
   const header = req.headers.authorization || '';
-  const match = header.match(/^Bearer\s+(.+)$/i);
+  const match = header.match(/^Bearer\\s+([a-f0-9]{32,256})$/i);
   const bearerToken = match?.[1];
   const cookieToken = !bearerToken ? parseCookies(req.headers.cookie)[SESSION_COOKIE_NAME] : undefined;
+  const token = bearerToken || cookieToken;
   const source: 'bearer' | 'cookie' = bearerToken ? 'bearer' : 'cookie';
-  const resolved = resolveAuthFromToken(
-    bearerToken || cookieToken,
-    getActorKey(req).replace(/^ip:/, ''),
-    source
-  );
-  req.auth = {
-    ...resolved,
-    actorKey: getActorKey(req, resolved.user?.id),
-  };
+
+  // PostgreSQL is authoritative whenever explicitly configured. Never fall back
+  // to SQLite on a PostgreSQL outage: that could accept stale/revoked sessions.
+  if ((process.env.DATABASE_URL || '').trim()) {
+    if (!token) {
+      req.auth = { user:null, tokenHash:null, actorKey:getActorKey(req), role:'guest', authSource:'none' };
+      next();
+      return;
+    }
+    try {
+      if (!env.sessionSecret) {
+        res.status(503).json({ error:'Authentication storage is not configured.' });
+        return;
+      }
+      const [{ getPostgresPool }, { PostgresAuthRepository }] = await Promise.all([
+        import('../db/postgres/pool.ts'),
+        import('../db/postgres/authRepository.ts'),
+      ]);
+      const pool = await getPostgresPool();
+      const repository = new PostgresAuthRepository(pool, { sessionSecret:env.sessionSecret });
+      const found = await repository.findSession(token);
+      if (!found) {
+        req.auth = { user:null, tokenHash:null, actorKey:getActorKey(req), role:'guest', authSource:'none' };
+        next();
+        return;
+      }
+      const user = {
+        id:found.user.id,
+        email:found.user.email,
+        name:found.user.name,
+        role:found.user.role,
+        status:found.user.status,
+        daily_limit_override:found.user.daily_limit_override,
+        created_at:Date.parse(found.user.created_at) || Date.now(),
+      } as Omit<DbUser,'password_hash'>;
+      req.auth = {
+        user,
+        tokenHash:found.session.token_hash,
+        actorKey:getActorKey(req,user.id),
+        role:user.role,
+        authSource:source,
+      };
+      next();
+      return;
+    } catch {
+      res.status(503).json({ error:'Authentication is temporarily unavailable.' });
+      return;
+    }
+  }
+
+  // Compatibility mode for deployments that have not enabled PostgreSQL yet.
+  const resolved = resolveAuthFromToken(token, getActorKey(req).replace(/^ip:/, ''), source);
+  req.auth = { ...resolved, actorKey:getActorKey(req,resolved.user?.id) };
   next();
 }
 
