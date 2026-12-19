@@ -81,7 +81,19 @@ export class PostgresAuthRepository {
       [required(id,'USER_ID'),patch.name??null,patch.role??null,patch.status??null,Object.hasOwn(patch,'dailyLimitOverride'),patch.dailyLimitOverride??null]);
     return r.rows[0]?publicUser(r.rows[0]):null;
   }
-  async deleteUser(id:string):Promise<boolean> { const r=await this.pool.query('DELETE FROM users WHERE id=$1',[required(id,'USER_ID')]); return r.rowCount===1; }
+  async deleteUser(id:string):Promise<boolean> {
+    const client=await this.pool.connect();
+    try{
+      await client.query('BEGIN');
+      await client.query('DELETE FROM tenant_memberships WHERE user_id=$1',[required(id,'USER_ID')]);
+      const r=await client.query('DELETE FROM users WHERE id=$1',[id]);
+      await client.query('COMMIT');
+      return r.rowCount===1;
+    }catch(error){
+      try{await client.query('ROLLBACK');}catch{/* preserve original error */}
+      throw error;
+    }finally{client.release();}
+  }
   async createSession(userId:string):Promise<{token:string;tokenHash:string;expiresAt:Date}> {
     const token=createOpaqueSessionToken();
     const tokenHash=hashSessionToken(token,this.options.sessionSecret);
