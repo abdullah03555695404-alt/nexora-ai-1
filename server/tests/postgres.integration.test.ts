@@ -46,6 +46,21 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
       (await authRepo.findUserByEmail(authUserId+'@example.test'))!.password_hash),true);
     assert.equal((await authRepo.findUserById(authUserId))?.email,authUserId+'@example.test');
     assert.equal((await authRepo.findSession(authSession.token))?.user.id,authUserId);
+    const promoted=await authRepo.updateUser(authUserId,{role:'admin'});
+    assert.equal(promoted?.role,'admin');
+    const controlClient=await pool.connect();
+    try{
+      await controlClient.query('BEGIN');
+      await controlClient.query("SELECT set_config('app.worker_control','true',true)");
+      const membership=await controlClient.query<{role:string}>(
+        'SELECT role FROM tenant_memberships WHERE user_id=$1',[authUserId]);
+      assert.equal(membership.rows[0]?.role,'admin','role update must pass tenant membership RLS');
+      await controlClient.query('COMMIT');
+    }catch(error){await controlClient.query('ROLLBACK');throw error;}
+    finally{controlClient.release();}
+    await authRepo.updateUser(authUserId,{role:'member',status:'disabled'});
+    assert.equal(await authRepo.findSession(authSession.token),null,'disabled users must not retain valid sessions');
+    await authRepo.updateUser(authUserId,{status:'active'});
     const rollbackUserId='auth-rollback-'+suffix;
     await assert.rejects(()=>authRepo.createUserWithSession({
       id:rollbackUserId,email:rollbackUserId+'@example.test',name:'Rollback Check',
