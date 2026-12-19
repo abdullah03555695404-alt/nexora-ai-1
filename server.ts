@@ -21,6 +21,7 @@ import { socialRoutes } from './server/routes/socialRoutes.ts';
 import { publicationRoutes } from './server/routes/publicationRoutes.ts';
 import { projectBuilderRoutes } from './server/routes/projectBuilderRoutes.ts';
 import { tenantRoutes } from './server/routes/tenantRoutes.ts';
+import { companyDashboardRoutes } from './server/routes/companyDashboardRoutes.ts';
 
 async function startServer() {
   const app = express();
@@ -52,6 +53,7 @@ async function startServer() {
   app.use('/api', publicationRoutes);
   app.use('/api', projectBuilderRoutes);
   app.use('/api', tenantRoutes);
+  app.use('/api', companyDashboardRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api', aiRoutes);
   app.use('/api', unifiedChatRoutes);
