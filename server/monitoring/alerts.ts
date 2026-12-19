@@ -13,15 +13,13 @@ export async function claimDistributedAlertSlot(
   if (!key || !Number.isSafeInteger(intervalMs) || intervalMs < 1000 || intervalMs > 24 * 60 * 60_000) {
     throw new Error('ALERT_THROTTLE_ARGUMENT_INVALID');
   }
-  const result = await pool.query<{alert_key: string}>(
-    \`INSERT INTO ops_alert_throttle(alert_key,last_sent_at,updated_at)
-     VALUES($1,now(),now())
-     ON CONFLICT(alert_key) DO UPDATE
-       SET last_sent_at=now(),updated_at=now()
-       WHERE ops_alert_throttle.last_sent_at <= now()-($2::double precision * interval '1 millisecond')
-     RETURNING alert_key\`,
-    [key, intervalMs]
-  );
+  const sql = [
+    'INSERT INTO ops_alert_throttle(alert_key,last_sent_at,updated_at) VALUES($1,now(),now())',
+    'ON CONFLICT(alert_key) DO UPDATE SET last_sent_at=now(),updated_at=now()',
+    "WHERE ops_alert_throttle.last_sent_at <= now()-($2::double precision * interval '1 millisecond')",
+    'RETURNING alert_key'
+  ].join(' ');
+  const result = await pool.query<{alert_key: string}>(sql, [key, intervalMs]);
   return result.rowCount === 1;
 }
 
