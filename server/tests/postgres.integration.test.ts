@@ -42,7 +42,7 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
     assert.ok(second.skipped.includes('001_initial_schema'));
     assert.ok(second.skipped.includes('002_multi_tenant_rls'));
     assert.ok(second.skipped.includes('005_facebook_oauth_storage'));
-    const oauthTables=await pool.query<{name:string}>(\"SELECT table_name AS name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('facebook_oauth_states','facebook_oauth_tokens')\");
+    const oauthTables=await pool.query<{name:string}>("SELECT table_name AS name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('facebook_oauth_states','facebook_oauth_tokens')");
     assert.deepEqual(oauthTables.rows.map(row=>row.name).sort(),['facebook_oauth_states','facebook_oauth_tokens']);
 
     const a=await enqueue(pool,{
