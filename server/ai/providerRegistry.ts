@@ -64,7 +64,7 @@ export function validateChatImages(turns: unknown[]): { status: 400 | 413; messa
       return { status: 400, message: 'Unsupported or missing image MIME type.' };
     }
     const encoded = turn.imageBase64;
-    if (encoded.length > Math.ceil(MAX_CHAT_IMAGE_BYTES * 4 / 3) + 4) {
+    if (encoded.length > Math.ceil(MAX_CHAT_IMAGE_BYTES / 3) * 4) {
       return { status: 413, message: 'Image exceeds the 8 MB limit.' };
     }
     if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
