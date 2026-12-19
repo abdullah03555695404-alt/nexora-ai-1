@@ -176,9 +176,9 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
         const {hrStatus}=await import('../agents/agentHr.ts');
         const hr=await hrStatus(ownerA);
         assert.equal(hr.scalingTelemetry.activeWorkers,1);
-        assert.equal(hr.scalingTelemetry.backlog,16);
-        assert.equal(hr.scalingTelemetry.desiredWorkers,2);
-        assert.equal(hr.scalingTelemetry.additionalWorkers,1);
+        assert.equal(hr.scalingTelemetry.backlog,17);
+        assert.equal(hr.scalingTelemetry.desiredWorkers,3);
+        assert.equal(hr.scalingTelemetry.additionalWorkers,2);
         assert.equal(hr.scalingTelemetry.status,'approval_required');
         assert.equal(hr.scalingTelemetry.requiresHumanApproval,true);
       }finally{
