@@ -1,7 +1,7 @@
 import type {PgPool,QueueTask} from './postgresQueue.ts';
 import {withTenant} from '../db/postgres/tenant.ts';
 import {listTenantIdsForWorker} from '../db/postgres/tenantIdentity.ts';
-import type {QueueStatus} from './queueStatus.ts';
+import {normalizeQueueStatus,type QueueStatus} from './queueStatus.ts';
 
 export interface BudgetRequest {
   tenantId:string;taskId?:string|null;idempotencyKey:string;
@@ -77,7 +77,7 @@ export async function claimTenantTask(
     );
     if(!tenant.rows[0])return null;
     const active=await client.query<{count:string}>(
-      "SELECT count(*)::text AS count FROM tasks WHERE tenant_id=$1 AND state IN ('leased','running')",
+      "SELECT count(*)::text AS count FROM tasks WHERE tenant_id=$1 AND state='running'",
       [tenantId]
     );
     if(Number(active.rows[0]?.count||0)>=tenant.rows[0].max_concurrency)return null;
@@ -88,11 +88,11 @@ export async function claimTenantTask(
     const task=selected.rows[0];
     if(!task)return null;
     const updated=await client.query(
-      "UPDATE tasks SET state='leased',lease_owner=$1,lease_until=now()+($2*interval '1 second'),attempt=attempt+1,updated_at=now() WHERE tenant_id=$3 AND id=$4 AND state IN ('queued','retry_wait')",
+      "UPDATE tasks SET state='running',lease_owner=$1,lease_until=now()+($2*interval '1 second'),attempt=attempt+1,updated_at=now() WHERE tenant_id=$3 AND id=$4 AND state IN ('queued','retry_wait')",
       [workerId,Math.max(15,Math.min(600,leaseSeconds)),tenantId,task.id]
     );
     if(updated.rowCount!==1)throw new Error('ATOMIC_CLAIM_LOST');
-    return {...task,attempt:task.attempt+1};
+    return {...task,state:normalizeQueueStatus('running'),attempt:task.attempt+1};
   });
 }
 
