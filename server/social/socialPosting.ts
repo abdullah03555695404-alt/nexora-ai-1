@@ -1,6 +1,7 @@
 import {createHash,randomBytes} from 'node:crypto';
 import type {PgPool} from '../agents/postgresQueue.ts';
 import {withTenant} from '../db/postgres/tenant.ts';
+import {socialStatusToQueueStatus} from '../agents/queueStatus.ts';
 
 export type SocialPlatform='youtube'|'tiktok'|'instagram'|'facebook'|'x';
 export interface PublishInput {id:string;platform:SocialPlatform;content:Record<string,unknown>;}
@@ -138,7 +139,7 @@ export async function publishOneSocialPost(
       );
       if(r.rowCount!==1)throw new Error('SOCIAL_POST_STATE_CHANGED');
     });
-    return {status:'published' as const,id:post.id,url:receipt.url};
+    return {status:'published' as const,queueStatus:socialStatusToQueueStatus('published'),id:post.id,url:receipt.url};
   }catch(error){
     const message=(error instanceof Error?error.message:String(error)).slice(0,1000);
     const retryAfter=Number((error as {retryAfterMs?:number})?.retryAfterMs)||0;
@@ -149,7 +150,7 @@ export async function publishOneSocialPost(
         [terminal?'failed':'approved',Math.max(retryDelay(post.attempts),Math.min(1800000,Math.max(0,retryAfter))),message,tenantId,post.id]
       );
     });
-    return {status:terminal?'failed' as const:'retry_scheduled' as const,id:post.id,error:message};
+    return {status:terminal?'failed' as const:'retry_scheduled' as const,queueStatus:socialStatusToQueueStatus('failed',{attempts:post.attempts,maxAttempts:5}),id:post.id,error:message};
   }
 }
 
