@@ -104,7 +104,7 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
     assert.equal(a.id,duplicate.id,'tenant idempotency key must not create duplicate task');
     taskIds.push(String(a.id));
     const claimed=await claimTenantTask(pool,tenantId,'integration-worker-success',30);
-    assert.ok(claimed);assert.equal(claimed!.id,a.id);
+    assert.ok(claimed);assert.equal(claimed!.id,a.id);assert.equal(claimed!.state,'running');
     await checkpointTenantTask(pool,tenantId,a.id,'integration-worker-success',{
       phase:'integration-checkpoint',cursor:1
     });
