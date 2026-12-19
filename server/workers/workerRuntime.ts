@@ -53,8 +53,14 @@ import {processOneFairTenantTask} from './queueWorker.ts';
 export async function runFairWorker(
   pool:PgPool,handlers:TaskHandlers,options:WorkerRuntimeOptions,signal:AbortSignal
 ):Promise<void>{
-  const concurrency=Math.max(1,Math.min(16,options.concurrency??2));
-  const pollMs=Math.max(250,options.pollMs??2000);
+  const requestedConcurrency=options.concurrency??2;
+  const requestedPollMs=options.pollMs??2000;
+  if(!Number.isSafeInteger(requestedConcurrency)||requestedConcurrency<1||requestedConcurrency>16)
+    throw new Error('NEXORA_WORKER_CONCURRENCY must be an integer from 1 to 16.');
+  if(!Number.isSafeInteger(requestedPollMs)||requestedPollMs<250||requestedPollMs>60000)
+    throw new Error('NEXORA_WORKER_POLL_MS must be an integer from 250 to 60000.');
+  const concurrency=requestedConcurrency;
+  const pollMs=requestedPollMs;
   const claimNext=createFairTenantScheduler(pool,options.workerId);
   let loops=0;
   while(!signal.aborted){
