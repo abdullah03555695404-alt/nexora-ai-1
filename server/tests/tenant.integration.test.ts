@@ -156,6 +156,35 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
       assert.equal(telemetry.usedTokens,20);
       assert.equal(telemetry.remainingSpendMicros,500);
       assert.equal(telemetry.remainingTokens,80);
+      const previousMaxReplicas=process.env.NEXORA_WORKER_MAX_REPLICAS;
+      process.env.NEXORA_WORKER_MAX_REPLICAS='4';
+      try{
+        await withTenant(pool,{tenantId:tenantA},async client=>{
+          for(let index=0;index<16;index++){
+            await client.query(
+              `INSERT INTO tasks(tenant_id,owner_id,department,kind,title,prompt,idempotency_key)
+               VALUES($1,$2,'research','research',$3,'scaling telemetry test',$4)`,
+              [tenantA,ownerA,'scale-task-'+index,'scale-'+suffix+'-'+index]
+            );
+          }
+          await client.query(
+            `INSERT INTO worker_leases(tenant_id,worker_id,state,heartbeat_at,lease_until,metadata)
+             VALUES($1,$2,'running',now(),now()+interval '2 minutes','{}'::jsonb)`,
+            [tenantA,'scale-worker-'+suffix]
+          );
+        });
+        const {hrStatus}=await import('../agents/agentHr.ts');
+        const hr=await hrStatus(ownerA);
+        assert.equal(hr.scalingTelemetry.activeWorkers,1);
+        assert.equal(hr.scalingTelemetry.backlog,16);
+        assert.equal(hr.scalingTelemetry.desiredWorkers,2);
+        assert.equal(hr.scalingTelemetry.additionalWorkers,1);
+        assert.equal(hr.scalingTelemetry.status,'approval_required');
+        assert.equal(hr.scalingTelemetry.requiresHumanApproval,true);
+      }finally{
+        if(previousMaxReplicas===undefined)delete process.env.NEXORA_WORKER_MAX_REPLICAS;
+        else process.env.NEXORA_WORKER_MAX_REPLICAS=previousMaxReplicas;
+      }
 
       const post=await queueSocialPost(pool,{
         tenantId:tenantA,platform:'youtube',idempotencyKey:'social-'+suffix,
@@ -182,6 +211,7 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
         await client.query('DELETE FROM social_posts WHERE tenant_id=$1',[tenantA]);
         await client.query('DELETE FROM dead_letter_queue WHERE tenant_id=$1',[tenantA]);
         await client.query('DELETE FROM budget_reservations WHERE tenant_id=$1',[tenantA]);
+        await client.query('DELETE FROM worker_leases WHERE tenant_id=$1',[tenantA]);
         await client.query('DELETE FROM spend_ledger WHERE tenant_id=$1',[tenantA]);
         await client.query('DELETE FROM tasks WHERE tenant_id=$1',[tenantA]);
       });
