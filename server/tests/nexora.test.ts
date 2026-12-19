@@ -259,6 +259,15 @@ describe('NEXORA AI Security, Multi-AI Failover, Auth, RBAC, Builder & Storage S
     }
   });
 
+  it('9. Chat image validation rejects malformed, unsupported, and oversized payloads before provider calls', () => {
+    assert.equal(validateChatImages([{ role: 'user', text: 'ok', imageBase64: 'aGVsbG8=', imageMimeType: 'image/png' }]), null);
+    assert.equal(validateChatImages([{ role: 'user', text: 'bad', imageBase64: 'not base64!', imageMimeType: 'image/png' }])?.status, 400);
+    assert.equal(validateChatImages([{ role: 'user', text: 'bad', imageBase64: 'aGVsbG8=', imageMimeType: 'image/svg+xml' }])?.status, 400);
+    assert.equal(validateChatImages([{ role: 'user', text: 'bad', imageBase64: 'aGVsbG8=' }])?.status, 400);
+    const oversized = 'A'.repeat(Math.ceil((8 * 1024 * 1024 + 1) * 4 / 3));
+    assert.equal(validateChatImages([{ role: 'user', text: 'large', imageBase64: oversized, imageMimeType: 'image/png' }])?.status, 413);
+  });
+
   it('9. Vision-capable OpenRouter receives image data instead of silently dropping it', async () => {
     const prevEnv = {
       geminiApiKey: env.geminiApiKey,
