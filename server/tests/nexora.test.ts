@@ -262,6 +262,7 @@ describe('NEXORA AI Security, Multi-AI Failover, Auth, RBAC, Builder & Storage S
 
   it('9. Chat image validation rejects malformed, unsupported, and oversized payloads before provider calls', () => {
     assert.equal(validateChatImages([{ role: 'user', text: 'ok', imageBase64: 'aGVsbG8=', imageMimeType: 'image/png' }]), null);
+    assert.equal(validateChatImages([null])?.status, 400);
     assert.equal(validateChatImages([{ role: 'user', text: 'bad', imageBase64: 'not base64!', imageMimeType: 'image/png' }])?.status, 400);
     assert.equal(validateChatImages([{ role: 'user', text: 'bad', imageBase64: 'aGVsbG8=', imageMimeType: 'image/svg+xml' }])?.status, 400);
     assert.equal(validateChatImages([{ role: 'user', text: 'bad', imageBase64: 'aGVsbG8=' }])?.status, 400);
