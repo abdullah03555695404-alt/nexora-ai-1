@@ -107,7 +107,7 @@ authRoutes.post('/claim-admin',rateLimitAuth,postgresRoute(async(req,res)=>{
   const {validatePasscode}=await import('../security/inputValidation.ts');
   const checked=validatePasscode((req.body as Record<string,unknown>).passcode);
   if(!checked.ok){res.status(400).json({error:'Admin passcode is invalid.'});return;}
-  const {repository}=await postgresAuthRepository();
+  const {pool,repository}=await postgresAuthRepository();
   if(env.adminPasscode){
     if(!safeCompareText(checked.value,env.adminPasscode)){res.status(403).json({error:'Incorrect administrator passcode.'});return;}
   } else {
