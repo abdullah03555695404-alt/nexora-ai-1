@@ -11,6 +11,41 @@ afterEach(() => {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
   globalThis.fetch = originalFetch;
+  it('rejects a mismatched Page ID before attempting publication', async () => {
+    setup();
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url=String(input);
+      const payload=url.includes('/debug_token?')
+        ? {data:{is_valid:true,app_id:'123456789012345',scopes:['pages_manage_posts','pages_read_engagement','pages_show_list']}}
+        : {id:'999999999999999'};
+      return new Response(JSON.stringify(payload),{status:200,headers:{'content-type':'application/json'}});
+    }) as typeof fetch;
+    await assert.rejects(
+      ()=>createFacebookPageAdapter().publish({id:'wrong-page',platform:'facebook',content:{text:'Hello'}}),
+      /FACEBOOK_PAGE_ID_MISMATCH/
+    );
+  });
+  it('returns an explicit rate-limit error and retry hint', async () => {
+    setup();
+    globalThis.fetch = (async () => new Response(JSON.stringify({error:{code:4}}),{
+      status:429,headers:{'content-type':'application/json','retry-after':'5'}
+    })) as typeof fetch;
+    await assert.rejects(
+      ()=>createFacebookPageAdapter().publish({id:'rate-limit',platform:'facebook',content:{text:'Hello'}}),
+      (error:Error & {retryAfterMs?:number})=>error.message==='FACEBOOK_RATE_LIMITED'&&Number(error.retryAfterMs)>=1000
+    );
+  });
+  it('distinguishes an expired Page token from other provider failures', async () => {
+    setup();
+    globalThis.fetch = (async () => new Response(JSON.stringify({error:{code:190,error_subcode:463}}),{
+      status:400,headers:{'content-type':'application/json'}
+    })) as typeof fetch;
+    await assert.rejects(
+      ()=>createFacebookPageAdapter().publish({id:'expired-token',platform:'facebook',content:{text:'Hello'}}),
+      /FACEBOOK_PAGE_TOKEN_EXPIRED/
+    );
+  });
+
 });
 const originalFetch = globalThis.fetch;
 
