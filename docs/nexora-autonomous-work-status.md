@@ -1,50 +1,55 @@
-# NEXORA AI — Auth migration session report
+# NEXORA AI — PostgreSQL Auth migration status
 
 Branch: `gemini/nexora-step-by-step`
 Baseline: `6cab67f7991ae38e0b325f6e108c5898e67a052e`
+Verified code commit: `0ca08f8c47a01fb296518ef06e922c187f9c4a17`
 
-## Scope completed in this session
+## This session — items 2, 3 and 4
 
 ### Item 0002 — PostgreSQL repository/service layer
-- Added `server/db/postgres/authRepository.ts`: user CRUD, session creation/lookup/revocation/expiry cleanup, admin_config CRUD.
-- Added salted scrypt password hash/verify and HMAC-SHA256 session-token hashing.
-- Added mock tests for password verification, safe public-user mapping, parameterized SQL, CRUD, cleanup and repository recreation/session persistence.
-- Added `server/db/migrateLegacyAuth.ts`: explicit dry-run by default; `--apply` copies legacy users, compatible unexpired sessions and only `admin_passcode_hash`. It never copies the SQLite session secret or unknown config values. Session rows are copied only if configured PostgreSQL SESSION_SECRET matches the existing SQLite session secret.
-- Status: implementation authored; runtime test result depends on current GitHub Actions run.
+- Added `server/db/postgres/authRepository.ts` for users, sessions and admin_config.
+- User registration plus default-tenant membership plus first session now commit atomically.
+- User role/status updates and deletion use transactions and transaction-local RLS context.
+- Password hashes retain the existing salted scrypt format; session tokens are opaque and stored as HMAC-SHA256 hashes.
+- Added `server/db/migrateLegacyAuth.ts`, dry-run by default. Apply mode copies users, compatible sessions and only `admin_passcode_hash`; it excludes SQLite's session secret and unrelated config.
+- Session transfer is conservative: set `LEGACY_SESSION_SECRET` only in the secret manager when it is exactly the secret used by the old SQLite deployment. Otherwise existing sessions are skipped rather than silently invalidated.
+- Status: implementation and disposable-PostgreSQL integration coverage PASS in CI.
 
-### Item 0003 — async PostgreSQL auth middleware
-- Updated `server/middleware/auth.ts` so `attachAuth` is asynchronous and reads PostgreSQL sessions whenever DATABASE_URL is configured.
-- PostgreSQL failure returns a generic 503 and does not fall back to SQLite, avoiding stale-session acceptance.
-- Cookie and bearer-token parsing retained; expired/disabled sessions are rejected by repository query.
-- Usage audit records go to PostgreSQL `audit_logs` in PostgreSQL mode without request bodies, tokens, cookies or IP addresses.
-- Legacy SQLite helper exports and quota counting remain for compatibility; the AI quota subsystem has not yet been migrated. SQLite is therefore not safe to delete yet.
-- Status: core session authentication migrated conditionally; full middleware/usage/quota cutover is partial.
+### Item 0003 — asynchronous PostgreSQL Auth middleware
+- `attachAuth` now resolves sessions asynchronously from PostgreSQL whenever `DATABASE_URL` is configured.
+- PostgreSQL errors fail closed with generic 503; no SQLite fallback occurs in PostgreSQL mode.
+- Bearer and HttpOnly cookie parsing retained; expired and disabled sessions are rejected.
+- Usage audit writes use transaction-local worker control and tenant scope to satisfy RLS, and do not log secrets, request bodies or IP addresses.
+- Status: PostgreSQL session middleware and audit path implemented. Distributed Auth brute-force limiting and AI daily quota storage remain SQLite/in-memory compatibility work, so this is not a complete application-wide data cutover.
 
 ### Item 0004 — PostgreSQL Auth routes
-- Added PostgreSQL-first route handlers for `register`, `login`, `logout`, `me`, `admin-status`, `claim-admin`, and `ws-ticket`.
-- Registration enforces validation and unique-email conflict handling; login preserves compatibility with existing password hashes.
-- Admin bootstrap is atomic through PostgreSQL unique-key conflict handling.
-- The legacy Google endpoint trusted client-supplied identity fields. PostgreSQL mode now returns 501 until server-side Google credential verification is implemented; this intentionally prevents account takeover.
-- SQLite route handlers remain as a compatibility path only when DATABASE_URL is not configured.
-- Status: PostgreSQL routes implemented; Google OAuth remains blocked pending verified credential integration and end-to-end tests.
+- PostgreSQL-first handlers cover register, login, logout, me, admin-status, claim-admin and ws-ticket.
+- Registration is atomic and assigns the default tenant membership.
+- Admin promotion updates the user and tenant membership in one RLS-aware transaction.
+- The legacy Google endpoint trusted client-supplied identity fields. PostgreSQL mode intentionally returns 501 until server-side Google credential verification is implemented; this blocks the unsafe legacy behavior.
+- SQLite handlers remain as compatibility fallback only when `DATABASE_URL` is absent.
+- Status: core email/password Auth routes implemented; Google sign-in remains BLOCKED pending verified credential integration.
 
 ## Verification
-- Mock tests authored for repository CRUD, password/session helpers, session restart simulation, middleware fail-closed behavior and security helpers.
-- PostgreSQL disposable CI workflow: `.github/workflows/nexora-branch-ci.yml` (no deploy step).
-- First CI run failed at `npm ci` before tests because package.json overrides did not match the committed lockfile. Overrides were aligned to locked transitive versions; a subsequent run is queued/in progress. Do not mark tests PASS until the run completes.
-- Real production database migration/session tests: `PENDING_LIVE_DB`.
-- No production DB was accessed and no migration was applied to a real database.
+- GitHub Actions run `50476104050` for commit `0ca08f8c47a01fb296518ef06e922c187f9c4a17`: SUCCESS.
+- `npm ci`: PASS.
+- PostgreSQL 15 disposable migrations, including migrations 009 and 010: PASS.
+- `npm test`: PASS.
+- `npm run lint` (TypeScript no-emit check): PASS.
+- `npm run build`: PASS.
+- Mock tests cover password hashing, session hashing, parameterized repository queries, user privacy and session persistence simulation.
+- Disposable PostgreSQL integration tests cover repository registration/session creation, password verification, role updates under RLS, disabled-session rejection, transaction rollback, admin_config CRUD and deletion.
+- Real production database access and production migration: `PENDING_LIVE_DB`. No production database was accessed.
 
-## Remaining blockers
-1. Confirm the latest CI run passes `npm ci`, migrations, tests, TypeScript check and build.
-2. Configure the same pre-existing SESSION_SECRET in PostgreSQL runtime before migrating sessions; otherwise users must sign in again.
-3. Implement server-side Google OAuth credential verification.
-4. Migrate AI quota reads/writes and all remaining SQLite Auth consumers before deleting SQLite.
-5. Run integration/restart tests against an approved disposable PostgreSQL database.
+## Remaining work / blockers
+1. Google sign-in needs server-side ID-token verification and end-to-end provider tests.
+2. Distributed Auth brute-force protection is not yet backed by PostgreSQL.
+3. AI quota reads/writes and remaining SQLite-dependent application stores still need migration before SQLite can be retired.
+4. Real DB restart, migration rehearsal and production cutover require an approved disposable/production database and operator-controlled secrets.
+5. Frontend expired-session/logout and full browser/mobile Auth flows still need end-to-end verification.
 
 ## Safety
-- Changes confined to `gemini/nexora-step-by-step`.
-- No main/locked branch changes or merges.
-- No Vercel deploy, webhook, live publishing or production migration.
-- No credential values included in source or logs.
-- Vercel build-rate-limit statuses were not treated as deployment results.
+- Changes confined to `gemini/nexora-step-by-step`; branch is ahead of baseline and not behind it.
+- No main/locked branch changes, merge, Vercel deployment, webhook or live publishing.
+- CI workflow has no deploy step and cancels superseded verification runs.
+- Vercel `build-rate-limit` checks are external preview/build-limit statuses, not evidence of a deployment.
