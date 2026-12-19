@@ -1,0 +1,19 @@
+import {getPostgresPool} from '../db/postgres/pool.ts';
+import {listTenantIdsForWorker} from '../db/postgres/tenantIdentity.ts';
+import {publishOneSocialPost} from '../social/socialPosting.ts';
+import {createSocialGatewayAdapters} from '../social/socialGatewayAdapter.ts';
+export async function startSocialPublisher(signal:AbortSignal,workerId='nexora-social-publisher'){
+ const pollMs=Math.max(2000,Math.min(60000,Number(process.env.NEXORA_SOCIAL_POLL_MS)||10000));
+ while(!signal.aborted){
+  try{
+   const pool=await getPostgresPool();const adapters=createSocialGatewayAdapters();
+   const tenants=await listTenantIdsForWorker(pool);let didWork=false;
+   for(const tenantId of tenants){if(signal.aborted)break;const result=await publishOneSocialPost(pool,tenantId,adapters);if(result.status!=='idle')didWork=true;}
+   if(!didWork)await new Promise<void>(resolve=>{const timer=setTimeout(resolve,pollMs);signal.addEventListener('abort',()=>{clearTimeout(timer);resolve();},{once:true});});
+  }catch(error){
+   const message=error instanceof Error?error.message:'unknown social publisher error';
+   process.stderr.write(`[${workerId}] ${message.slice(0,240)}\\n`);
+   await new Promise<void>(resolve=>{const timer=setTimeout(resolve,Math.min(30000,pollMs*2));signal.addEventListener('abort',()=>{clearTimeout(timer);resolve();},{once:true});});
+  }
+ }
+}
