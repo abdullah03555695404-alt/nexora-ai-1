@@ -33,7 +33,7 @@ describe('Facebook Graph Page adapter', () => {
     const calls: Array<{url:string;method:string;body?:string}> = [];
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      calls.push({url, method:init?.method || 'GET', body: typeof init?.body === 'string' ? init.body : undefined});
+      calls.push({url, method:init?.method || 'GET', body: typeof init?.body === 'string' ? init.body : init?.body instanceof URLSearchParams ? init.body.toString() : undefined});
       let payload: Record<string, unknown>;
       if (url.includes('/debug_token?')) payload = {data:{is_valid:true,app_id:'123456789012345',scopes:['pages_manage_posts','pages_read_engagement','pages_show_list']}};
       else if (url.includes('/123456789012345?')) payload = {id:'123456789012345'};
