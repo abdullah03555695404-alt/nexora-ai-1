@@ -7,7 +7,20 @@ export interface BudgetRequest {
   tenantId:string;taskId?:string|null;idempotencyKey:string;
   estimatedCostMicros:number;estimatedTokens:number;
 }
+function assertNonNegativeSafeInteger(value:number,code:string):void{
+  if(!Number.isSafeInteger(value)||value<0)throw new Error(code);
+}
+function assertIdempotencyKey(value:string):void{
+  if(typeof value!=='string'||value.length<8||value.length>200||!/^[a-zA-Z0-9:_-]+$/.test(value))
+    throw new Error('BUDGET_IDEMPOTENCY_KEY_INVALID');
+}
+
 export async function reserveTenantBudget(pool:PgPool,input:BudgetRequest){
+  assertIdempotencyKey(input.idempotencyKey);
+  assertNonNegativeSafeInteger(input.estimatedCostMicros,'BUDGET_ESTIMATED_COST_INVALID');
+  assertNonNegativeSafeInteger(input.estimatedTokens,'BUDGET_ESTIMATED_TOKENS_INVALID');
+  if(input.taskId!==undefined&&input.taskId!==null&&(typeof input.taskId!=='string'||input.taskId.length>128))
+    throw new Error('BUDGET_TASK_ID_INVALID');
   return withTenant(pool,{tenantId:input.tenantId},async client=>{
     const tenant=await client.query<{daily_spend_cap_micros:string;daily_token_cap:string}>(
       'SELECT daily_spend_cap_micros,daily_token_cap FROM tenants WHERE id=$1 FOR UPDATE',[input.tenantId]
@@ -43,6 +56,11 @@ export async function settleTenantBudget(pool:PgPool,input:{
   tenantId:string;provider:string;model:string;idempotencyKey:string;
   tokensIn:number;tokensOut:number;costMicros:number;taskId?:string|null;
 }){
+  assertIdempotencyKey(input.idempotencyKey);
+  for(const [value,code] of [[input.tokensIn,'BUDGET_TOKENS_IN_INVALID'],[input.tokensOut,'BUDGET_TOKENS_OUT_INVALID'],[input.costMicros,'BUDGET_SETTLED_COST_INVALID']] as const)
+    assertNonNegativeSafeInteger(value,code);
+  if(!input.provider||input.provider.length>80||!input.model||input.model.length>160)
+    throw new Error('BUDGET_PROVIDER_METADATA_INVALID');
   return withTenant(pool,{tenantId:input.tenantId},async client=>{
     const reservation=await client.query(
       "UPDATE budget_reservations SET state='settled',updated_at=now() WHERE tenant_id=$1 AND idempotency_key=$2 AND state='reserved' RETURNING id",
