@@ -47,6 +47,31 @@ export interface ChatTurn {
   imageMimeType?: string;
 }
 
+export const MAX_CHAT_IMAGE_BYTES = 8 * 1024 * 1024;
+
+export function validateChatImages(turns: ChatTurn[]): { status: 400 | 413; message: string } | null {
+  for (const turn of turns) {
+    if (!turn.imageBase64) continue;
+    const mimeType = (turn.imageMimeType || '').toLowerCase();
+    if (!/^image\\/(png|jpeg|webp|gif)$/.test(mimeType)) {
+      return { status: 400, message: 'Unsupported or missing image MIME type.' };
+    }
+    const encoded = turn.imageBase64;
+    if (encoded.length > Math.ceil(MAX_CHAT_IMAGE_BYTES * 4 / 3) + 4) {
+      return { status: 413, message: 'Image exceeds the 8 MB limit.' };
+    }
+    if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+      return { status: 400, message: 'Image data must be valid base64.' };
+    }
+    const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0;
+    const decodedBytes = Math.floor(encoded.length * 3 / 4) - padding;
+    if (decodedBytes > MAX_CHAT_IMAGE_BYTES) {
+      return { status: 413, message: 'Image exceeds the 8 MB limit.' };
+    }
+  }
+  return null;
+}
+
 export interface FailoverMeta {
   requestedProvider: ProviderSelectId;
   failoverUsed: boolean;
