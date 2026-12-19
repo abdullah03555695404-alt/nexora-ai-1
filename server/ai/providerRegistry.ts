@@ -53,7 +53,7 @@ export function validateChatImages(turns: ChatTurn[]): { status: 400 | 413; mess
   for (const turn of turns) {
     if (!turn.imageBase64) continue;
     const mimeType = (turn.imageMimeType || '').toLowerCase();
-    if (!/^image\\/(png|jpeg|webp|gif)$/.test(mimeType)) {
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(mimeType)) {
       return { status: 400, message: 'Unsupported or missing image MIME type.' };
     }
     const encoded = turn.imageBase64;
