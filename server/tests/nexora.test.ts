@@ -18,6 +18,7 @@ import {
   recordProviderFailure,
   resolveProviderModel,
   sanitizeProviderError,
+  validateChatImages,
 } from '../ai/providerRegistry.ts';
 import { extractDocxText, extractXlsxText } from '../utils/documentParser.ts';
 
