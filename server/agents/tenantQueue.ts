@@ -104,6 +104,21 @@ export async function completeTenantTask(
       [JSON.stringify(result),tenantId,taskId,workerId]
     );
     if(updated.rowCount!==1)throw new Error('LEASE_LOST');
+    await client.query(
+      `UPDATE company_agent_runs SET status='done',output=$1::jsonb,
+       provider=COALESCE($2,provider),model=COALESCE($3,model),finished_at=now()
+       WHERE tenant_id=$4 AND task_id=$5`,
+      [JSON.stringify(result),typeof result.provider==='string'?result.provider:null,
+       typeof result.model==='string'?result.model:null,tenantId,taskId]
+    );
+    await client.query(
+      `UPDATE company_runs r SET status=CASE
+       WHEN EXISTS(SELECT 1 FROM company_agent_runs a WHERE a.tenant_id=r.tenant_id AND a.company_run_id=r.id AND a.status IN ('failed','blocked')) THEN 'failed'
+       WHEN NOT EXISTS(SELECT 1 FROM company_agent_runs a WHERE a.tenant_id=r.tenant_id AND a.company_run_id=r.id AND a.status NOT IN ('done')) THEN 'completed'
+       ELSE 'running' END,updated_at=now()
+       WHERE r.tenant_id=$1 AND r.id=(SELECT company_run_id FROM company_agent_runs WHERE tenant_id=$1 AND task_id=$2 LIMIT 1)`,
+      [tenantId,taskId]
+    );
   });
 }
 
@@ -118,6 +133,17 @@ export async function failTenantTask(
       [dead?'dead_letter':'retry_wait',delayMs,error.slice(0,2000),tenantId,task.id,workerId]
     );
     if(updated.rowCount!==1)throw new Error('LEASE_LOST');
+    await client.query(
+      `UPDATE company_agent_runs SET status=CASE WHEN $1 THEN 'failed' ELSE 'retry' END,
+       attempt=$2,error=$3,finished_at=CASE WHEN $1 THEN now() ELSE NULL END
+       WHERE tenant_id=$4 AND task_id=$5`,
+      [dead,task.attempt,error.slice(0,2000),tenantId,task.id]
+    );
+    await client.query(
+      `UPDATE company_runs SET status=CASE WHEN $1 THEN 'failed' ELSE 'running' END,updated_at=now()
+       WHERE tenant_id=$2 AND id=(SELECT company_run_id FROM company_agent_runs WHERE tenant_id=$2 AND task_id=$3 LIMIT 1)`,
+      [dead,tenantId,task.id]
+    );
     if(dead){
       await client.query(
         "INSERT INTO dead_letter_queue(tenant_id,task_id,attempts,error) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,task_id) DO UPDATE SET attempts=EXCLUDED.attempts,error=EXCLUDED.error,failed_at=now()",
