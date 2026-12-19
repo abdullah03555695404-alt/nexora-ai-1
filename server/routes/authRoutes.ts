@@ -64,11 +64,12 @@ authRoutes.post('/register',rateLimitAuth,postgresRoute(async(req,res)=>{
   const {normalizeEmail,normalizeDisplayName,validatePassword}=await import('../security/inputValidation.ts');
   const email=normalizeEmail(body.email),name=normalizeDisplayName(body.name),password=validatePassword(body.password);
   if(!email.ok||!name.ok||!password.ok){res.status(400).json({error:'Email, name, or password is invalid.'});return;}
-  const {repository}=await postgresAuthRepository();
+  const {pool,repository}=await postgresAuthRepository();
   const existing=await repository.findUserByEmail(email.value);
   if(existing){res.status(409).json({error:'An account with this email already exists.'});return;}
   try {
     const user=await repository.createUser({id:crypto.randomUUID(),email:email.value,name:name.value,passwordHash:(await import('../db/postgres/authRepository.ts')).hashPassword(password.value)});
+    await pool.query("INSERT INTO tenant_memberships(user_id,tenant_id,role) SELECT $1,id,'member' FROM tenants WHERE slug='legacy-default' ON CONFLICT(user_id) DO NOTHING",[user.id]);
     const session=await repository.createSession(user.id);
     postgresSessionResponse(req,res,session,user,201);
   } catch(error) {
