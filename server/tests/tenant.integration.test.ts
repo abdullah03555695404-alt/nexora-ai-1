@@ -101,6 +101,19 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
       assert.equal(recovered.recovered,1,'expired lease is recovered after worker restart');
 
       await assert.rejects(reserveTenantBudget(pool,{
+        tenantId:tenantA,idempotencyKey:'negative-cost-'+suffix,
+        estimatedCostMicros:-1,estimatedTokens:0
+      }),/BUDGET_ESTIMATED_COST_INVALID/);
+      await assert.rejects(reserveTenantBudget(pool,{
+        tenantId:tenantA,idempotencyKey:'unsafe-tokens-'+suffix,
+        estimatedCostMicros:0,estimatedTokens:Number.MAX_SAFE_INTEGER+1
+      }),/BUDGET_ESTIMATED_TOKENS_INVALID/);
+      await assert.rejects(reserveTenantBudget(pool,{
+        tenantId:tenantA,idempotencyKey:'bad key '+suffix,
+        estimatedCostMicros:0,estimatedTokens:0
+      }),/BUDGET_IDEMPOTENCY_KEY_INVALID/);
+
+      await assert.rejects(reserveTenantBudget(pool,{
         tenantId:tenantA,idempotencyKey:'over-budget-'+suffix,
         estimatedCostMicros:1,estimatedTokens:0
       }),/TENANT_DAILY_SPEND_BUDGET_EXCEEDED/);
