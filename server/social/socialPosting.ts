@@ -45,11 +45,12 @@ export async function queueSocialPost(pool:PgPool,input:{
 }){
   if(!PLATFORMS.has(input.platform))throw new Error('UNSUPPORTED_SOCIAL_PLATFORM');
   const base=confirmationBase();
+  const review=reviewSocialContent(input.platform,input.content);
   const token=randomBytes(32).toString('base64url');
   const result=await withTenant(pool,{tenantId:input.tenantId},async client=>{
     const inserted=await client.query<{id:string;status:string}>(
-      `INSERT INTO social_posts(tenant_id,publication_id,platform,idempotency_key,content,status,confirmation_token_hash)
-       VALUES($1,$2,$3,$4,$5::jsonb,CASE WHEN $7='passed' THEN 'pending' ELSE 'blocked' END,$6)
+      `INSERT INTO social_posts(tenant_id,publication_id,platform,idempotency_key,content,status,confirmation_token_hash,policy_status,policy_reasons)
+       VALUES($1,$2,$3,$4,$5::jsonb,CASE WHEN $7='passed' THEN 'pending' ELSE 'blocked' END,$6,$7,$8::jsonb)
        ON CONFLICT(tenant_id,idempotency_key) DO NOTHING
        RETURNING id,status`,
       [input.tenantId,input.publicationId||null,input.platform,input.idempotencyKey,JSON.stringify(input.content),hash(token),review.status,JSON.stringify(review.reasons)]
