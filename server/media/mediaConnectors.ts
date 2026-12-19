@@ -52,6 +52,26 @@ export function configuredMediaConnectors(kind:MediaKind):MediaConnector[]{
      maxBytes:kind==='video'?100*1024*1024:kind==='audio'?30*1024*1024:15*1024*1024,timeoutMs:kind==='video'?600000:180000};
  });
 }
+export async function readBoundedMediaJson(response:Response,maxBytes:number):Promise<{data?:string;mimeType?:string;metadata?:Record<string,unknown>}>{
+ const limit=Math.max(1024,Math.min(150*1024*1024,Math.ceil(maxBytes*1.5)+65536));
+ const declared=Number(response.headers.get('content-length')||0);
+ if(declared>limit)throw new Error('MEDIA_PROVIDER_RESPONSE_TOO_LARGE');
+ const reader=response.body?.getReader();
+ if(!reader)throw new Error('MEDIA_PROVIDER_EMPTY_RESPONSE');
+ const chunks:Uint8Array[]=[];let total=0;
+ try{
+  while(true){
+   const part=await reader.read();if(part.done)break;
+   total+=part.value.byteLength;
+   if(total>limit){await reader.cancel();throw new Error('MEDIA_PROVIDER_RESPONSE_TOO_LARGE');}
+   chunks.push(part.value);
+  }
+ }finally{reader.releaseLock();}
+ const bytes=new Uint8Array(total);let offset=0;
+ for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+ try{return JSON.parse(new TextDecoder().decode(bytes)) as {data?:string;mimeType?:string;metadata?:Record<string,unknown>};}
+ catch{throw new Error('MEDIA_PROVIDER_INVALID_RESPONSE');}
+}
 async function invoke(connector:MediaConnector,prompt:string,signal:AbortSignal):Promise<{bytes:Uint8Array;mimeType:string;metadata:Record<string,unknown>}>{
  const controller=new AbortController();const abort=()=>controller.abort(signal.reason);
  signal.addEventListener('abort',abort,{once:true});
@@ -60,7 +80,7 @@ async function invoke(connector:MediaConnector,prompt:string,signal:AbortSignal)
   const response=await fetch(connector.endpoint,{method:'POST',headers:{Authorization:`Bearer ${connector.apiKey}`,'Content-Type':'application/json'},
     body:JSON.stringify({prompt,model:connector.model,kind:connector.kind}),signal:controller.signal});
   if(!response.ok){const e=new Error(`MEDIA_PROVIDER_HTTP_${response.status}`) as Error&{retryAfterMs?:number};e.retryAfterMs=retryAfter(response);throw e;}
-  const data=await response.json() as {data?:string;mimeType?:string;metadata?:Record<string,unknown>};
+  const data=await readBoundedMediaJson(response,connector.maxBytes);
   if(typeof data.data!=='string'||!data.mimeType)throw new Error('MEDIA_PROVIDER_INVALID_RESPONSE');
   const mime=data.mimeType.toLowerCase().split(';')[0].trim();
   if(!MIME[connector.kind].has(mime))throw new Error('MEDIA_PROVIDER_MIME_NOT_ALLOWED');
