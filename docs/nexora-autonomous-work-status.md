@@ -1,41 +1,50 @@
-# NEXORA AI engineering status
+# NEXORA AI — Auth migration session report
 
 Branch: `gemini/nexora-step-by-step`
 Baseline: `6cab67f7991ae38e0b325f6e108c5898e67a052e`
-Latest recorded work commit: see branch head; all work remains isolated on this branch.
 
-## Item status
+## Scope completed in this session
 
-| Item | Status | Evidence / remaining work |
-|---|---|---|
-| 0001 | PENDING_LIVE_DB | Migration 009 and schema integration test exist; live PostgreSQL test not executed. Rollback SQL added in this branch. |
-| 0002 | PARTIAL | Added PostgresAuthRepository with user/session/admin_config CRUD, scrypt password helpers, HMAC session tokens and expiry cleanup. Mock tests authored; no runtime test execution. SQLite data migration/cutover is not done. |
-| 0003 | PARTIAL | Added async PostgreSQL middleware adapter with fail-closed 503 behavior. It is deliberately not wired into server.ts because existing middleware consumers still rely on synchronous SQLite auth/quota functions. |
-| 0004 | NOT DONE | authRoutes.ts remains SQLite-backed. Needs coordinated route + middleware + usage/quota storage migration and compatibility tests. |
-| 0005 | PARTIAL | Added mock repository recreation/session persistence test. Real process restart against PostgreSQL remains PENDING_LIVE_DB. |
-| 0006 | BLOCKED | server.ts, authRoutes.ts and other application modules still use SQLite for non-auth data and synchronous auth/quota. Removing SQLite now would break existing routes/data. |
-| 0007 | PARTIAL | Added reusable input validation helpers and tests; not yet applied to every Auth/Admin endpoint. |
-| 0008 | NOT DONE | Existing in-memory auth burst limiter is still SQLite-era middleware; no distributed PostgreSQL brute-force table/limiter was added. |
-| 0009 | PARTIAL | Added standard API error-envelope helper and tests; existing server error handler/routes are not yet migrated to it. |
-| 0010 | PARTIAL | Added recursive log-value redaction helpers and tests; not wired into every logger/error handler. |
-| 0011 | PARTIAL | Added environment validator returning only missing/invalid variable names; startup integration not yet enabled. |
-| 0012 | PARTIAL | Existing Facebook OAuth already stores AES-256-GCM encrypted tokens in PostgreSQL and validates signed, single-use OAuth state. Live provider flow and refresh remain untested; page-token retrieval currently returns null on failure and does not auto-refresh. |
-| 0013 | PARTIAL | Existing queue code already includes idempotency conflict handling, bounded exponential retry, dead-letter storage, lease recovery and SKIP LOCKED claims. Existing behavior not reworked or runtime-tested in this session. |
-| 0014 | PARTIAL | Added bounded transient retry helper and documented fail-closed Auth outage / queue-resume runbook. Worker integration and outage simulation remain. |
-| 0015 | NOT DONE | Frontend auth state and expired-token/logout flow not changed or tested. |
-| 0016 | PARTIAL | Auth schema includes unique email/session token primary keys and session expiry/user indexes. Pool bounds/timeouts already exist; tuning requires measurements. |
-| 0017 | NOT RUN | No repository runtime/build environment was available through this GitHub-only session. Do not interpret authored tests as passing. |
-| 0018 | PARTIAL | Added migration/rollback/incident runbook. Operator execution and deployment checklist verification remain pending. |
-| 0019 | PARTIAL | Diff summary and branch verification recorded. Draft PR was not opened because creating a PR may automatically trigger a Vercel preview deployment, which is prohibited. |
+### Item 0002 — PostgreSQL repository/service layer
+- Added `server/db/postgres/authRepository.ts`: user CRUD, session creation/lookup/revocation/expiry cleanup, admin_config CRUD.
+- Added salted scrypt password hash/verify and HMAC-SHA256 session-token hashing.
+- Added mock tests for password verification, safe public-user mapping, parameterized SQL, CRUD, cleanup and repository recreation/session persistence.
+- Added `server/db/migrateLegacyAuth.ts`: explicit dry-run by default; `--apply` copies legacy users, compatible unexpired sessions and only `admin_passcode_hash`. It never copies the SQLite session secret or unknown config values. Session rows are copied only if configured PostgreSQL SESSION_SECRET matches the existing SQLite session secret.
+- Status: implementation authored; runtime test result depends on current GitHub Actions run.
 
-## Test evidence
-- Mock tests authored: repository/password/session, security helpers, API error envelope.
-- Execution: NOT RUN in this session; no claim of PASS.
-- PostgreSQL integration and real restart tests: PENDING_LIVE_DB.
-- GitHub Actions run lookup for the latest branch commit returned no workflow runs at lookup time.
-- Vercel status lookup for the latest branch commit returned no status entries at lookup time. No deploy command or webhook was invoked.
+### Item 0003 — async PostgreSQL auth middleware
+- Updated `server/middleware/auth.ts` so `attachAuth` is asynchronous and reads PostgreSQL sessions whenever DATABASE_URL is configured.
+- PostgreSQL failure returns a generic 503 and does not fall back to SQLite, avoiding stale-session acceptance.
+- Cookie and bearer-token parsing retained; expired/disabled sessions are rejected by repository query.
+- Usage audit records go to PostgreSQL `audit_logs` in PostgreSQL mode without request bodies, tokens, cookies or IP addresses.
+- Legacy SQLite helper exports and quota counting remain for compatibility; the AI quota subsystem has not yet been migrated. SQLite is therefore not safe to delete yet.
+- Status: core session authentication migrated conditionally; full middleware/usage/quota cutover is partial.
+
+### Item 0004 — PostgreSQL Auth routes
+- Added PostgreSQL-first route handlers for `register`, `login`, `logout`, `me`, `admin-status`, `claim-admin`, and `ws-ticket`.
+- Registration enforces validation and unique-email conflict handling; login preserves compatibility with existing password hashes.
+- Admin bootstrap is atomic through PostgreSQL unique-key conflict handling.
+- The legacy Google endpoint trusted client-supplied identity fields. PostgreSQL mode now returns 501 until server-side Google credential verification is implemented; this intentionally prevents account takeover.
+- SQLite route handlers remain as a compatibility path only when DATABASE_URL is not configured.
+- Status: PostgreSQL routes implemented; Google OAuth remains blocked pending verified credential integration and end-to-end tests.
+
+## Verification
+- Mock tests authored for repository CRUD, password/session helpers, session restart simulation, middleware fail-closed behavior and security helpers.
+- PostgreSQL disposable CI workflow: `.github/workflows/nexora-branch-ci.yml` (no deploy step).
+- First CI run failed at `npm ci` before tests because package.json overrides did not match the committed lockfile. Overrides were aligned to locked transitive versions; a subsequent run is queued/in progress. Do not mark tests PASS until the run completes.
+- Real production database migration/session tests: `PENDING_LIVE_DB`.
+- No production DB was accessed and no migration was applied to a real database.
+
+## Remaining blockers
+1. Confirm the latest CI run passes `npm ci`, migrations, tests, TypeScript check and build.
+2. Configure the same pre-existing SESSION_SECRET in PostgreSQL runtime before migrating sessions; otherwise users must sign in again.
+3. Implement server-side Google OAuth credential verification.
+4. Migrate AI quota reads/writes and all remaining SQLite Auth consumers before deleting SQLite.
+5. Run integration/restart tests against an approved disposable PostgreSQL database.
 
 ## Safety
-- No main or locked-branch changes, merges, deployment commands, publishing, or webhook calls were made.
-- No secret values are intentionally included in source or logs.
-- Do not remove SQLite or wire the new PostgreSQL middleware until all synchronous consumers and their data stores are migrated.
+- Changes confined to `gemini/nexora-step-by-step`.
+- No main/locked branch changes or merges.
+- No Vercel deploy, webhook, live publishing or production migration.
+- No credential values included in source or logs.
+- Vercel build-rate-limit statuses were not treated as deployment results.
