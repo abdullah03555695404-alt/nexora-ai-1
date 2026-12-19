@@ -46,6 +46,12 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
       (await authRepo.findUserByEmail(authUserId+'@example.test'))!.password_hash),true);
     assert.equal((await authRepo.findUserById(authUserId))?.email,authUserId+'@example.test');
     assert.equal((await authRepo.findSession(authSession.token))?.user.id,authUserId);
+    const rollbackUserId='auth-rollback-'+suffix;
+    await assert.rejects(()=>authRepo.createUserWithSession({
+      id:rollbackUserId,email:rollbackUserId+'@example.test',name:'Rollback Check',
+      passwordHash:hashPassword('integration-test-password'),tenantSlug:'missing-tenant'
+    }),/DEFAULT_TENANT_MEMBERSHIP_FAILED/);
+    assert.equal(await authRepo.findUserById(rollbackUserId),null,'failed registration must roll back the user row');
     assert.equal(await authRepo.revokeSessionHash(authSession.tokenHash),true);
     assert.equal(await authRepo.findSession(authSession.token),null);
     assert.equal(await authRepo.revokeSessionHash(authSession.tokenHash),false);
