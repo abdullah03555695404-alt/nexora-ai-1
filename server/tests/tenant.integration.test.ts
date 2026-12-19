@@ -177,6 +177,8 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
       await withTenant(pool,{tenantId:tenantA},async client=>{
         await client.query('DELETE FROM social_posts WHERE tenant_id=$1',[tenantA]);
         await client.query('DELETE FROM dead_letter_queue WHERE tenant_id=$1',[tenantA]);
+        await client.query('DELETE FROM budget_reservations WHERE tenant_id=$1',[tenantA]);
+        await client.query('DELETE FROM spend_ledger WHERE tenant_id=$1',[tenantA]);
         await client.query('DELETE FROM tasks WHERE tenant_id=$1',[tenantA]);
       });
       await withTenant(pool,{tenantId:tenantB},async client=>{
