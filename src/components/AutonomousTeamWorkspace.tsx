@@ -160,7 +160,7 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
           id:agent.task_id||companyRunId+'-'+index,
           title:agent.input?.title||'Agent task',
           agent:agent.agent_key==='text'?'coder':agent.agent_key==='qa'?'tester':agent.agent_key==='publishing'?'architect':'debugger',
-          status:agent.status==='done'?'completed':agent.status==='running'?'running':agent.status==='failed'?'failed':agent.status==='blocked'?'blocked':'pending',
+          status:agent.status==='succeeded'?'completed':agent.status==='running'?'running':agent.status==='failed'||agent.status==='dead_letter'?'failed':'pending',
           prompt:agent.input?.prompt||'',
           output:agent.output?typeof agent.output==='string'?agent.output:JSON.stringify(agent.output,null,2):undefined,
           error:agent.error
