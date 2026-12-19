@@ -94,3 +94,22 @@ export async function generateMediaArtifact(input:{kind:MediaKind;prompt:string;
  }
  throw new Error(`MEDIA_GENERATION_ALL_PROVIDERS_FAILED:${errors.join('|').slice(0,1800)}`);
 }
+
+export function createHttpMediaStore():MediaStore{
+ const raw=process.env.NEXORA_STORAGE_UPLOAD_URL||'';
+ const key=process.env.NEXORA_STORAGE_UPLOAD_API_KEY||'';
+ if(!raw||!key)throw new Error('NEXORA_STORAGE_UPLOAD_URL_AND_API_KEY_REQUIRED');
+ const endpoint=validateEndpoint(raw);
+ return {async put(input){
+  const response=await fetch(endpoint,{method:'POST',headers:{
+   Authorization:`Bearer ${key}`,'Content-Type':input.mimeType,
+   'X-Nexora-Media-Kind':input.kind,'X-Nexora-Filename':input.filename,
+   'X-Nexora-Metadata':Buffer.from(JSON.stringify(input.metadata)).toString('base64url')
+  },body:input.bytes,signal:AbortSignal.timeout(60000)});
+  if(!response.ok)throw new Error(`MEDIA_STORAGE_HTTP_${response.status}`);
+  const data=await response.json() as {url?:string;key?:string};
+  if(typeof data.url!=='string')throw new Error('MEDIA_STORAGE_INVALID_RESPONSE');
+  const url=new URL(data.url);if(url.protocol!=='https:')throw new Error('MEDIA_STORAGE_URL_MUST_BE_HTTPS');
+  return {url:url.toString(),key:data.key};
+ }};
+}
