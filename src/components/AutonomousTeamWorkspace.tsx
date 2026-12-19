@@ -92,7 +92,7 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
       setCompanyRunId(data.runId);
       setTasks(data.plan.map((item,index)=>({
         id:data.runId+'-'+index,title:item.title,
-        agent:item.specialist==='text'?'coder':item.specialist==='qa'?'tester':item.specialist==='publishing'?'architect':item.specialist,
+        agent:item.specialist==='text'?'coder':item.specialist==='qa'?'tester':item.specialist==='publishing'?'architect':'debugger',
         status:'pending',prompt:item.prompt
       } as AgentTask)));
       setActiveTaskId(null);
@@ -159,7 +159,7 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
         setTasks(data.agents.map((agent,index)=>({
           id:agent.task_id||companyRunId+'-'+index,
           title:agent.input?.title||'Agent task',
-          agent:agent.agent_key==='text'?'coder':agent.agent_key==='qa'?'tester':agent.agent_key==='publishing'?'architect':agent.agent_key,
+          agent:agent.agent_key==='text'?'coder':agent.agent_key==='qa'?'tester':agent.agent_key==='publishing'?'architect':'debugger',
           status:agent.status==='done'?'completed':agent.status==='running'?'running':agent.status==='failed'?'failed':agent.status==='blocked'?'blocked':'pending',
           prompt:agent.input?.prompt||'',
           output:agent.output?typeof agent.output==='string'?agent.output:JSON.stringify(agent.output,null,2):undefined,
