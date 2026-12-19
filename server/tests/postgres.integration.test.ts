@@ -48,8 +48,9 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
     const oauthTables=await pool.query<{name:string}>("SELECT table_name AS name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('facebook_oauth_states','facebook_oauth_tokens')");
     assert.deepEqual(oauthTables.rows.map(row=>row.name).sort(),['facebook_oauth_states','facebook_oauth_tokens']);
     const previousEnv={FB_APP_ID:process.env.FB_APP_ID,FB_APP_SECRET:process.env.FB_APP_SECRET,
-      FB_PAGE_ID:process.env.FB_PAGE_ID,FB_TOKEN_ENCRYPTION_KEY:process.env.FB_TOKEN_ENCRYPTION_KEY,
-      PUBLIC_BASE_URL:process.env.PUBLIC_BASE_URL};
+      FB_PAGE_ID:process.env.FB_PAGE_ID,FB_PAGE_ACCESS_TOKEN:process.env.FB_PAGE_ACCESS_TOKEN,
+      FB_PUBLISH_MODE:process.env.FB_PUBLISH_MODE,FB_GRAPH_API_VERSION:process.env.FB_GRAPH_API_VERSION,
+      FB_TOKEN_ENCRYPTION_KEY:process.env.FB_TOKEN_ENCRYPTION_KEY,PUBLIC_BASE_URL:process.env.PUBLIC_BASE_URL};
     const originalFetch=globalThis.fetch;
     try{
       process.env.FB_APP_ID='123456';
@@ -80,6 +81,22 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
       const refreshed=await oauth.refreshFacebookPageToken(ownerId);
       assert.equal(refreshed.refreshed,true);
       assert.equal(await oauth.getStoredFacebookPageToken(),'refreshed-page-token');
+      delete process.env.FB_PAGE_ACCESS_TOKEN;
+      process.env.FB_PUBLISH_MODE='development';
+      process.env.FB_GRAPH_API_VERSION='v27.0';
+      const graphCalls:string[]=[];
+      globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+        const url=String(input);graphCalls.push(url);
+        if(url.includes('/debug_token?'))return new Response(JSON.stringify({data:{is_valid:true,app_id:'123456',scopes:['pages_manage_posts','pages_read_engagement','pages_show_list']}}),{status:200});
+        if(url.includes('/1234567890?'))return new Response(JSON.stringify({id:'1234567890'}),{status:200});
+        if(url.includes('/feed?'))return new Response(JSON.stringify({data:[]}),{status:200});
+        return new Response(JSON.stringify({id:'1234567890_77'}),{status:200});
+      }) as typeof fetch;
+      const {createFacebookPageAdapter}=await import('../social/facebookGraphAdapter.ts');
+      const receipt=await createFacebookPageAdapter().publish({id:'oauth-token-adapter-test',platform:'facebook',content:{text:'Development adapter test'}});
+      assert.equal(receipt.externalPostId,'1234567890_77');
+      assert.ok(graphCalls.some(url=>url.includes('refreshed-page-token')));
+
       await pool.query("UPDATE facebook_oauth_tokens SET expires_at=now()-interval '1 second' WHERE token_key=$1",['page:1234567890']);
       assert.equal(await oauth.getStoredFacebookPageToken(),null);
     }finally{
