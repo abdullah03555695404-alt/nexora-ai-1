@@ -105,7 +105,7 @@ export function createHttpMediaStore():MediaStore{
    Authorization:`Bearer ${key}`,'Content-Type':input.mimeType,
    'X-Nexora-Media-Kind':input.kind,'X-Nexora-Filename':input.filename,
    'X-Nexora-Metadata':Buffer.from(JSON.stringify(input.metadata)).toString('base64url')
-  },body:input.bytes,signal:AbortSignal.timeout(60000)});
+  },body:Buffer.from(input.bytes),signal:AbortSignal.timeout(60000)});
   if(!response.ok)throw new Error(`MEDIA_STORAGE_HTTP_${response.status}`);
   const data=await response.json() as {url?:string;key?:string};
   if(typeof data.url!=='string')throw new Error('MEDIA_STORAGE_INVALID_RESPONSE');
