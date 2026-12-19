@@ -4,7 +4,7 @@ import {requireAuth,type AuthedRequest} from '../middleware/auth.ts';
 import {getPostgresPool} from '../db/postgres/pool.ts';
 import {resolveTenantIdForOwner} from '../db/postgres/tenantIdentity.ts';
 import {validateTenantId} from '../db/postgres/tenant.ts';
-import {confirmSocialPost,queueSocialPost,type SocialPlatform} from '../social/socialPosting.ts';
+import {confirmSocialPost,queueSocialPost,scheduleApprovedSocialPost,type SocialPlatform} from '../social/socialPosting.ts';
 
 export const socialRoutes=Router();
 const platforms=new Set<SocialPlatform>(['youtube','tiktok','instagram','facebook','x']);
@@ -55,4 +55,16 @@ socialRoutes.post('/social/confirm/:tenantId/:postId',async(req,res)=>{
     const result=await confirmSocialPost(pool,{tenantId,postId:req.params.postId,token});
     res.status(200).json({success:true,post:result});
   }catch(error){res.status(400).json({error:error instanceof Error?error.message:'Confirmation failed'});}
+});
+
+socialRoutes.post('/social/posts/:postId/schedule',requireAuth,async(req:AuthedRequest,res:Response)=>{
+ try{
+  if(!UUID.test(req.params.postId)||typeof req.body?.scheduledAt!=='string'){
+   res.status(400).json({error:'postId and scheduledAt are required.'});return;
+  }
+  const pool=await getPostgresPool();
+  const tenantId=await resolveTenantIdForOwner(pool,req.auth!.user!.id);
+  const post=await scheduleApprovedSocialPost(pool,{tenantId,postId:req.params.postId,scheduledAt:req.body.scheduledAt});
+  res.json({success:true,post});
+ }catch(error){res.status(400).json({success:false,error:error instanceof Error?error.message:'Schedule failed'});}
 });
