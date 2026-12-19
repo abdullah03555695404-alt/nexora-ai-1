@@ -52,6 +52,13 @@ export function configuredMediaConnectors(kind:MediaKind):MediaConnector[]{
      maxBytes:kind==='video'?100*1024*1024:kind==='audio'?30*1024*1024:15*1024*1024,timeoutMs:kind==='video'?600000:180000};
  });
 }
+export function validateMediaPayload(kind:MediaKind,mimeType:string,bytes:Uint8Array,maxBytes:number):string{
+ const mime=mimeType.toLowerCase().split(';')[0].trim();
+ if(!MIME[kind].has(mime))throw new Error('MEDIA_PROVIDER_MIME_NOT_ALLOWED');
+ if(bytes.length<16||bytes.length>maxBytes)throw new Error('MEDIA_PROVIDER_SIZE_OUT_OF_RANGE');
+ if(!MAGIC[mime]?.(bytes))throw new Error('MEDIA_PROVIDER_FILE_SIGNATURE_MISMATCH');
+ return mime;
+}
 export async function readBoundedMediaJson(response:Response,maxBytes:number):Promise<{data?:string;mimeType?:string;metadata?:Record<string,unknown>}>{
  const limit=Math.max(1024,Math.min(150*1024*1024,Math.ceil(maxBytes*1.5)+65536));
  const declared=Number(response.headers.get('content-length')||0);
@@ -82,11 +89,8 @@ async function invoke(connector:MediaConnector,prompt:string,signal:AbortSignal)
   if(!response.ok){const e=new Error(`MEDIA_PROVIDER_HTTP_${response.status}`) as Error&{retryAfterMs?:number};e.retryAfterMs=retryAfter(response);throw e;}
   const data=await readBoundedMediaJson(response,connector.maxBytes);
   if(typeof data.data!=='string'||!data.mimeType)throw new Error('MEDIA_PROVIDER_INVALID_RESPONSE');
-  const mime=data.mimeType.toLowerCase().split(';')[0].trim();
-  if(!MIME[connector.kind].has(mime))throw new Error('MEDIA_PROVIDER_MIME_NOT_ALLOWED');
   const bytes=Buffer.from(data.data,'base64');
-  if(bytes.length<16||bytes.length>connector.maxBytes)throw new Error('MEDIA_PROVIDER_SIZE_OUT_OF_RANGE');
-  if(!MAGIC[mime]?.(bytes))throw new Error('MEDIA_PROVIDER_FILE_SIGNATURE_MISMATCH');
+  const mime=validateMediaPayload(connector.kind,data.mimeType,bytes,connector.maxBytes);
   return {bytes,mimeType:mime,metadata:data.metadata||{}};
  }finally{clearTimeout(timer);signal.removeEventListener('abort',abort);}
 }
