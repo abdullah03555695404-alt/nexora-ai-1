@@ -14,14 +14,16 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
     {provisionTenantForOwner},
     {withTenant},
     {enqueue},
-    {claimTenantTask,checkpointTenantTask,completeTenantTask,failTenantTask}
+    {claimTenantTask,checkpointTenantTask,completeTenantTask,failTenantTask},
+    {PostgresAuthRepository,hashPassword,verifyPassword}
   ]=await Promise.all([
     import('../db/postgres/pool.ts'),
     import('../db/postgres/migrate.ts'),
     import('../db/postgres/tenantIdentity.ts'),
     import('../db/postgres/tenant.ts'),
     import('../agents/postgresQueue.ts'),
-    import('../agents/tenantQueue.ts')
+    import('../agents/tenantQueue.ts'),
+    import('../db/postgres/authRepository.ts')
   ]);
   const pool=await getPostgresPool();
   const suffix=randomUUID().slice(0,8);
@@ -29,9 +31,31 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
   const tenantId=await provisionTenantForOwner(pool,{
     userId:ownerId,name:'PostgreSQL integration tenant',slug:'pg-test-'+suffix
   });
+  const authUserId='auth-repository-'+suffix;
+  const authRepo=new PostgresAuthRepository(pool,{sessionSecret:randomUUID()});
+  const authConfigKey='integration-auth-'+suffix;
   const keys=[randomUUID(),randomUUID()];
   const taskIds:string[]=[];
   try{
+    const createdAuthUser=await authRepo.createUser({
+      id:authUserId,email:authUserId+'@example.test',name:'Auth Integration',
+      passwordHash:hashPassword('integration-test-password')
+    });
+    assert.equal(createdAuthUser.id,authUserId);
+    assert.equal(verifyPassword('integration-test-password',
+      (await authRepo.findUserByEmail(authUserId+'@example.test'))!.password_hash),true);
+    assert.equal((await authRepo.findUserById(authUserId))?.email,authUserId+'@example.test');
+    const authSession=await authRepo.createSession(authUserId);
+    assert.equal((await authRepo.findSession(authSession.token))?.user.id,authUserId);
+    assert.equal(await authRepo.revokeSessionHash(authSession.tokenHash),true);
+    assert.equal(await authRepo.findSession(authSession.token),null);
+    assert.equal(await authRepo.revokeSessionHash(authSession.tokenHash),false);
+    await authRepo.setAdminConfig(authConfigKey,'integration-only-value');
+    assert.equal(await authRepo.getAdminConfig(authConfigKey),'integration-only-value');
+    assert.equal(await authRepo.deleteAdminConfig(authConfigKey),true);
+    assert.equal(await authRepo.getAdminConfig(authConfigKey),null);
+    assert.equal(await authRepo.deleteUser(authUserId),true);
+    assert.equal(await authRepo.findUserById(authUserId),null);
     const v=await pool.query<{version_num:number}>(
       "SELECT current_setting('server_version_num')::int AS version_num"
     );
