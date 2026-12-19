@@ -67,13 +67,37 @@ export function validateChatImages(turns: unknown[]): { status: 400 | 413; messa
     if (encoded.length > Math.ceil(MAX_CHAT_IMAGE_BYTES / 3) * 4) {
       return { status: 413, message: 'Image exceeds the 8 MB limit.' };
     }
-    if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+    if (encoded.length % 4 !== 0) {
       return { status: 400, message: 'Image data must be valid base64.' };
     }
     const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0;
-    const decodedBytes = Math.floor(encoded.length * 3 / 4) - padding;
+    const decodedBytes = (encoded.length / 4) * 3 - padding;
     if (decodedBytes > MAX_CHAT_IMAGE_BYTES) {
       return { status: 413, message: 'Image exceeds the 8 MB limit.' };
+    }
+    // Validate in a bounded, linear scan. Large regex matches can overflow
+    // the JavaScript regexp engine's stack on multi-megabyte image payloads.
+    const dataEnd = encoded.length - padding;
+    for (let i = 0; i < dataEnd; i += 1) {
+      const code = encoded.charCodeAt(i);
+      const valid =
+        (code >= 65 && code <= 90) ||
+        (code >= 97 && code <= 122) ||
+        (code >= 48 && code <= 57) ||
+        code === 43 ||
+        code === 47;
+      if (!valid) {
+        return { status: 400, message: 'Image data must be valid base64.' };
+      }
+    }
+    if (padding > 0 && encoded.slice(dataEnd).length !== padding) {
+      return { status: 400, message: 'Image data must be valid base64.' };
+    }
+    if (padding === 2 && encoded.charCodeAt(dataEnd - 1) % 4 !== 0) {
+      return { status: 400, message: 'Image data must be valid base64.' };
+    }
+    if (padding === 1 && encoded.charCodeAt(dataEnd - 1) % 16 !== 0) {
+      return { status: 400, message: 'Image data must be valid base64.' };
     }
   }
   return null;
