@@ -9,7 +9,7 @@ async function config() {
   const appId = (process.env.FB_APP_ID || '').trim();
   const appSecret = (process.env.FB_APP_SECRET || '').trim();
   const pageId = (process.env.FB_PAGE_ID || '').trim();
-  const pageToken = (process.env.FB_PAGE_ACCESS_TOKEN || getStoredFacebookPageToken() || '').trim();
+  const pageToken = (process.env.FB_PAGE_ACCESS_TOKEN || (await getStoredFacebookPageToken()) || '').trim();
   if (!appId || !appSecret || !pageId || !pageToken) {
     throw new Error('FACEBOOK_CREDENTIALS_NOT_CONFIGURED: FB_APP_ID, FB_APP_SECRET, FB_PAGE_ID and FB_PAGE_ACCESS_TOKEN are required.');
   }
