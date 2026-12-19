@@ -19,6 +19,7 @@ import { internalCronRoutes } from './server/routes/internalCronRoutes.ts';
 import { attachLiveVoiceWebSocket } from './server/liveVoiceWs.ts';
 import { healthRoutes } from './server/routes/healthRoutes.ts';
 import { socialRoutes } from './server/routes/socialRoutes.ts';
+import { facebookOAuthRoutes } from './server/routes/facebookOAuthRoutes.ts';
 import { publicationRoutes } from './server/routes/publicationRoutes.ts';
 import { projectBuilderRoutes } from './server/routes/projectBuilderRoutes.ts';
 import { tenantRoutes } from './server/routes/tenantRoutes.ts';
@@ -51,6 +52,7 @@ async function startServer() {
 
   app.use('/api', healthRoutes);
   app.use('/api', socialRoutes);
+  app.use('/api', facebookOAuthRoutes);
   app.use('/api', publicationRoutes);
   app.use('/api', projectBuilderRoutes);
   app.use('/api', tenantRoutes);
