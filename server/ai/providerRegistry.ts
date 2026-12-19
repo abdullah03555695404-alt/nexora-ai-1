@@ -93,12 +93,6 @@ export function validateChatImages(turns: unknown[]): { status: 400 | 413; messa
     if (padding > 0 && encoded.slice(dataEnd).length !== padding) {
       return { status: 400, message: 'Image data must be valid base64.' };
     }
-    if (padding === 2 && encoded.charCodeAt(dataEnd - 1) % 4 !== 0) {
-      return { status: 400, message: 'Image data must be valid base64.' };
-    }
-    if (padding === 1 && encoded.charCodeAt(dataEnd - 1) % 16 !== 0) {
-      return { status: 400, message: 'Image data must be valid base64.' };
-    }
   }
   return null;
 }
