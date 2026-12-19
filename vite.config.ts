@@ -114,6 +114,20 @@ export default defineConfig(() => {
         '@': path.resolve(import.meta.dirname, '.'),
       },
     },
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {name: 'react-vendor', test: /node_modules[\\/]react(?:-dom)?[\\/]/, priority: 30},
+              {name: 'ffmpeg-vendor', test: /node_modules[\\/]@ffmpeg[\\/]/, priority: 25},
+              {name: 'ui-vendor', test: /node_modules[\\/](?:lucide-react|motion)[\\/]/, priority: 20},
+              {name: 'vendor', test: /node_modules[\\/]/, maxSize: 350000, priority: 10}
+            ]
+          }
+        }
+      }
+    },
     optimizeDeps: {
       exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'],
     },
