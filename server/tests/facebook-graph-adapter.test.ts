@@ -54,7 +54,7 @@ describe('Facebook Graph Page adapter', () => {
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       let payload: Record<string, unknown>;
-      if (url.includes('/debug_token?')) payload = {data:{is_valid:true,app_id:'123456789012345'}};
+      if (url.includes('/debug_token?')) payload = {data:{is_valid:true,app_id:'123456789012345',scopes:['pages_manage_posts','pages_read_engagement','pages_show_list']}};
       else if (url.includes('/123456789012345?')) payload = {id:'123456789012345'};
       else if (url.includes('/feed?')) payload = {data:[{id:'123456789012345_999',message:'[NEXORA-' + createHash('sha256').update('job-1').digest('hex').slice(0,20) + ']'}]};
       else { postCalls++; payload = {id:'123456789012345_1000'}; }
