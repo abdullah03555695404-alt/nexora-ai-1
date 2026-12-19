@@ -382,10 +382,29 @@ async function runOpenAiCompatible(params: {
 }): Promise<{ text: string; model: string }> {
   const messages = [
     { role: 'system', content: params.systemInstruction },
-    ...params.turns.map((t) => ({
-      role: t.role,
-      content: t.text,
-    })),
+    ...params.turns.map((turn) => {
+      if (!turn.imageBase64) {
+        return { role: turn.role, content: turn.text };
+      }
+
+      const mimeType = (turn.imageMimeType || '').toLowerCase();
+      if (!/^image\/(png|jpeg|webp|gif)$/.test(mimeType)) {
+        throw new Error('Unsupported image MIME type for external provider.');
+      }
+
+      return {
+        role: turn.role,
+        content: [
+          { type: 'text', text: turn.text || ' ' },
+          {
+            type: 'image_url',
+            image_url: {
+              url: `data:${mimeType};base64,${turn.imageBase64}`,
+            },
+          },
+        ],
+      };
+    }),
   ];
 
   const useStream = Boolean(params.onChunk);
