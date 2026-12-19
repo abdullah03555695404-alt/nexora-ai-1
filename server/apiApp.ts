@@ -13,6 +13,11 @@ import { workspaceRoutes } from './routes/workspaceRoutes.ts';
 import { autonomousRoutes } from './routes/autonomousRoutes.ts';
 import { agentRoutes } from './routes/agentRoutes.ts';
 import { internalCronRoutes } from './routes/internalCronRoutes.ts';
+import { healthRoutes } from './routes/healthRoutes.ts';
+import { socialRoutes } from './routes/socialRoutes.ts';
+import { publicationRoutes } from './routes/publicationRoutes.ts';
+import { projectBuilderRoutes } from './routes/projectBuilderRoutes.ts';
+import { tenantRoutes } from './routes/tenantRoutes.ts';
 
 const app = express();
 app.disable('x-powered-by');
@@ -35,6 +40,12 @@ const ffmpegCoreDir = path.resolve(process.cwd(), 'node_modules/@ffmpeg/core/dis
 if (fs.existsSync(ffmpegWorkerDir)) app.use('/vendor/ffmpeg/worker', express.static(ffmpegWorkerDir));
 if (fs.existsSync(ffmpegCoreDir)) app.use('/vendor/ffmpeg/core', express.static(ffmpegCoreDir));
 
+// Keep the serverless dispatcher in parity with the full Express server.
+app.use('/api', healthRoutes);
+app.use('/api', socialRoutes);
+app.use('/api', publicationRoutes);
+app.use('/api', projectBuilderRoutes);
+app.use('/api', tenantRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api', aiRoutes);
 app.use('/api', unifiedChatRoutes);
@@ -44,7 +55,7 @@ app.use('/api', websiteRoutes);
 app.use('/api', workspaceRoutes);
 app.use('/api', autonomousRoutes);
 app.use('/api', agentRoutes);
-  app.use('/api', internalCronRoutes);
+app.use('/api', internalCronRoutes);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API endpoint not found.' });
