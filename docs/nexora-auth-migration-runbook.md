@@ -4,22 +4,25 @@
 - Work branch: `gemini/nexora-step-by-step`.
 - Never merge, publish, deploy, or invoke a deployment webhook as part of this runbook.
 - Never print connection strings, passwords, tokens, cookies, or provider credentials.
-- PostgreSQL is the intended Auth store; SQLite remains active for existing application routes until the route/middleware cutover is separately verified.
+- PostgreSQL is authoritative for Auth when `DATABASE_URL` is configured. SQLite remains the compatibility store when PostgreSQL is not configured; other application data/quota stores are not yet fully migrated.
 
-## Migration
-1. Take a verified database backup using the database operator's approved process.
-2. Confirm the target is PostgreSQL 15+ and that the migration role has only required privileges.
-3. Set `DATABASE_URL` in the runtime secret manager; do not paste it into chat or logs.
-4. Run `npm run migrate:postgres` in a controlled maintenance window.
-5. Verify migration versions and presence of `users`, `sessions`, and `admin_config`.
-6. Run Auth integration tests with a disposable database through `TEST_DATABASE_URL`.
+## Preflight and migration
+1. Take a verified backup of the SQLite data directory and target PostgreSQL database using the approved operator process.
+2. Confirm PostgreSQL 15+ and the required migration role privileges.
+3. Store `DATABASE_URL` and `SESSION_SECRET` in the runtime secret manager; never paste them into chat or logs.
+4. Run `npm run migrate:postgres` in a controlled maintenance window. This applies migrations 001–010.
+5. Run `npm run migrate:legacy-auth` first without flags. This is a dry-run and reports counts only.
+6. If preserving old sessions is required, set `LEGACY_SESSION_SECRET` in the secret manager to the exact secret used by the old SQLite deployment. Do not guess. If the exact legacy secret is unknown, allow existing sessions to be skipped and require users to sign in again.
+7. Only after backup verification and an approved maintenance window, run `npm run migrate:legacy-auth -- --apply`. The operation is transactional. It copies users, compatible unexpired sessions, tenant memberships and only `admin_passcode_hash`; it does not copy the SQLite session secret or unrelated config values.
+8. Verify imported counts and run Auth smoke tests before directing traffic to PostgreSQL.
 
 ## Rollback
 - Stop application writes and confirm a current backup exists.
-- Review `migrations/009_auth_schema.down.sql`; it drops all three Auth tables and is destructive.
-- Execute only against the intended database after explicit operator confirmation.
-- Verify the tables are absent and restore from backup if needed.
-- Do not automatically rollback on a transient connection failure.
+- Review `migrations/009_auth_schema.down.sql`; it drops the Auth tables and is destructive.
+- Review `migrations/010_tenant_control_plane.down.sql`; it restores the original tenant-only visibility policy.
+- Execute rollback scripts only against the intended database after explicit operator confirmation.
+- Verify the intended schema and restore from backup if necessary.
+- Do not automatically roll back on a transient connection failure.
 
 ## Incident / database outage
 - Fail closed for authentication: do not silently authenticate from stale cache or fall back to a second writable identity store.
@@ -29,6 +32,6 @@
 - Record only error class, operation name, correlation ID, and retry count. Never log SQL parameters or credential material.
 
 ## Verification status
-- Mock unit tests can run without a database.
-- Migration, restart persistence, and real SQL integration checks remain `PENDING_LIVE_DB` until a disposable PostgreSQL 15+ database is provided.
-- This document does not authorize deployment or production migration.
+- Latest disposable PostgreSQL 15 CI run: PASS for migrations 001–010, test suite, TypeScript check and Vite build.
+- Real production database migration, session continuity and restart checks remain `PENDING_LIVE_DB`.
+- No production DB was accessed and no production migration or deployment was performed.
