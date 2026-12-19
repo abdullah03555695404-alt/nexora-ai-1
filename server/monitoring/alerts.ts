@@ -14,12 +14,12 @@ export async function claimDistributedAlertSlot(
     throw new Error('ALERT_THROTTLE_ARGUMENT_INVALID');
   }
   const result = await pool.query<{alert_key: string}>(
-    `INSERT INTO ops_alert_throttle(alert_key,last_sent_at,updated_at)
+    \`INSERT INTO ops_alert_throttle(alert_key,last_sent_at,updated_at)
      VALUES($1,now(),now())
      ON CONFLICT(alert_key) DO UPDATE
        SET last_sent_at=now(),updated_at=now()
        WHERE ops_alert_throttle.last_sent_at <= now()-($2::double precision * interval '1 millisecond')
-     RETURNING alert_key`,
+     RETURNING alert_key\`,
     [key, intervalMs]
   );
   return result.rowCount === 1;
@@ -28,9 +28,9 @@ export async function claimDistributedAlertSlot(
 /** Send a minimal operational alert. Never include request bodies, tokens, or provider secrets. */
 export async function notifyOpsAlert(event: string, detail: string): Promise<void> {
   const safeEvent = event.replace(/[^a-z0-9_.-]/gi, '_').slice(0, 80);
-  const safeDetail = detail.replace(/[\\r\\n\\t]+/g, ' ')
-    .replace(/Bearer\\s+[^\\s,;]+/gi, 'Bearer [REDACTED]')
-    .replace(/(access_token|refresh_token|page_access_token|api[_-]?key|secret|password)\\s*[:=]\\s*[^\\s&,;]+/gi, '$1=[REDACTED]')
+  const safeDetail = detail.replace(/[\r\n\t]+/g, ' ')
+    .replace(/Bearer\s+[^\s,;]+/gi, 'Bearer [REDACTED]')
+    .replace(/(access_token|refresh_token|page_access_token|api[_-]?key|secret|password)\s*[:=]\s*[^\s&,;]+/gi, '$1=[REDACTED]')
     .slice(0, 240);
   const raw = (process.env.NEXORA_ALERT_WEBHOOK_URL || '').trim();
   if (!raw) return;
@@ -61,8 +61,8 @@ export async function notifyOpsAlert(event: string, detail: string): Promise<voi
       body: JSON.stringify({ text: '[NEXORA AI] ' + safeEvent + ': ' + safeDetail }),
       signal: AbortSignal.timeout(5000)
     });
-    if (!response.ok) process.stderr.write('[alerts] webhook delivery failed with HTTP ' + response.status + '\\n');
+    if (!response.ok) process.stderr.write('[alerts] webhook delivery failed with HTTP ' + response.status + '\n');
   } catch {
-    process.stderr.write('[alerts] webhook delivery failed\\n');
+    process.stderr.write('[alerts] webhook delivery failed\n');
   }
 }
