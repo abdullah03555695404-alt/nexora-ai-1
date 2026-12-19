@@ -44,6 +44,50 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
     assert.ok(second.skipped.includes('005_facebook_oauth_storage'));
     const oauthTables=await pool.query<{name:string}>("SELECT table_name AS name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('facebook_oauth_states','facebook_oauth_tokens')");
     assert.deepEqual(oauthTables.rows.map(row=>row.name).sort(),['facebook_oauth_states','facebook_oauth_tokens']);
+    const previousEnv={FB_APP_ID:process.env.FB_APP_ID,FB_APP_SECRET:process.env.FB_APP_SECRET,
+      FB_PAGE_ID:process.env.FB_PAGE_ID,FB_TOKEN_ENCRYPTION_KEY:process.env.FB_TOKEN_ENCRYPTION_KEY,
+      PUBLIC_BASE_URL:process.env.PUBLIC_BASE_URL};
+    const originalFetch=globalThis.fetch;
+    try{
+      process.env.FB_APP_ID='123456';
+      process.env.FB_APP_SECRET='integration-only-secret';
+      process.env.FB_PAGE_ID='1234567890';
+      process.env.FB_TOKEN_ENCRYPTION_KEY=randomUUID().replace(/-/g,'').padEnd(64,'a').slice(0,64);
+      process.env.PUBLIC_BASE_URL='https://nexora.example';
+      const oauth=await import('../social/facebookOAuth.ts');
+      const state=oauth.createFacebookOAuthState(ownerId);
+      const responses=[
+        {access_token:'short-test-token',expires_in:3600},
+        {access_token:'long-test-user-token',expires_in:3600},
+        {data:[{id:'1234567890',access_token:'encrypted-page-token'}]}
+      ];
+      globalThis.fetch=(async()=>new Response(JSON.stringify(responses.shift()),{status:200,headers:{'content-type':'application/json'}})) as typeof fetch;
+      const connected=await oauth.completeFacebookOAuth('one-time-test-code',state);
+      assert.equal(connected.connected,true);
+      assert.equal(await oauth.getStoredFacebookPageToken(),'encrypted-page-token');
+      await assert.rejects(()=>oauth.completeFacebookOAuth('replayed-code',state),/FACEBOOK_OAUTH_STATE_REPLAYED/);
+      const stored=await pool.query<{ciphertext:string}>("SELECT ciphertext FROM facebook_oauth_tokens WHERE token_key=$1",['page:1234567890']);
+      assert.ok(stored.rows[0]?.ciphertext);
+      assert.notEqual(stored.rows[0].ciphertext,'encrypted-page-token');
+      const refreshResponses=[
+        {access_token:'refreshed-user-token',expires_in:3600},
+        {data:[{id:'1234567890',access_token:'refreshed-page-token'}]}
+      ];
+      globalThis.fetch=(async()=>new Response(JSON.stringify(refreshResponses.shift()),{status:200,headers:{'content-type':'application/json'}})) as typeof fetch;
+      const refreshed=await oauth.refreshFacebookPageToken(ownerId);
+      assert.equal(refreshed.refreshed,true);
+      assert.equal(await oauth.getStoredFacebookPageToken(),'refreshed-page-token');
+      await pool.query("UPDATE facebook_oauth_tokens SET expires_at=now()-interval '1 second' WHERE token_key=$1",['page:1234567890']);
+      assert.equal(await oauth.getStoredFacebookPageToken(),null);
+    }finally{
+      globalThis.fetch=originalFetch;
+      for(const [key,value] of Object.entries(previousEnv)){
+        if(value===undefined)delete process.env[key];else process.env[key]=value;
+      }
+      await pool.query("DELETE FROM facebook_oauth_tokens WHERE user_id=$1",[ownerId]);
+      await pool.query("DELETE FROM facebook_oauth_states WHERE user_id=$1",[ownerId]);
+    }
+
 
     const a=await enqueue(pool,{
       tenantId,ownerId,department:'research',kind:'integration-success',
