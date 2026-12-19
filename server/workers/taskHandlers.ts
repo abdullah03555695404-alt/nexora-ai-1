@@ -5,7 +5,8 @@ import {
   releaseTenantBudget,settleTenantBudget
 } from '../agents/tenantQueue.ts';
 import {getPostgresPool} from '../db/postgres/pool.ts';
-import {recordTenantProviderMetric,newTraceId,withNexoraSpan} from '../observability/telemetry.ts';\nimport {generateMediaArtifact,createHttpMediaStore,type MediaKind} from '../media/mediaConnectors.ts';
+import {recordTenantProviderMetric,newTraceId,withNexoraSpan} from '../observability/telemetry.ts';
+import {generateMediaArtifact,createHttpMediaStore,type MediaKind} from '../media/mediaConnectors.ts';
 
 const SYSTEM:Record<string,string>={
   research:'Research the requested topic. Separate verified facts, uncertainty and sources. Never invent citations.',
@@ -72,12 +73,19 @@ export function createTaskHandlers():TaskHandlers{
       throw error;
     }
   };
+  const mediaHandler=(kind:MediaKind)=>async(task:any,context:any)=>{
+    if(!context.tenantId)throw new Error('TENANT_CONTEXT_REQUIRED');
+    const artifact=await generateMediaArtifact({
+      kind,prompt:String(task.prompt||''),store:createHttpMediaStore(),signal:context.signal
+    });
+    return {provider:artifact.provider,model:artifact.model,artifact};
+  };
   return {
     research:textHandler,code:textHandler,website:textHandler,app:textHandler,
     writing:textHandler,qa:textHandler,
-    image:async()=>{throw new Error('IMAGE_RENDERER_NOT_CONFIGURED; configure a server-side image connector before enabling this specialist.');},
-    audio:async()=>{throw new Error('AUDIO_RENDERER_NOT_CONFIGURED; configure a server-side audio connector before enabling this specialist.');},
-    video:async()=>{throw new Error('VIDEO_RENDERER_NOT_CONFIGURED; configure a server-side video connector before enabling this specialist.');},
+    image:mediaHandler('image'),
+    audio:mediaHandler('audio'),
+    video:mediaHandler('video'),
     publish:async()=>{throw new Error('PUBLISHING_REQUIRES_APPROVED_SOCIAL_POST_AND_PLATFORM_OAUTH_ADAPTER.');}
   };
 }
