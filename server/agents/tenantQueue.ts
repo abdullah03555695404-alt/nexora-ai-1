@@ -1,6 +1,7 @@
 import type {PgPool,QueueTask} from './postgresQueue.ts';
 import {withTenant} from '../db/postgres/tenant.ts';
 import {listTenantIdsForWorker} from '../db/postgres/tenantIdentity.ts';
+import type {QueueStatus} from './queueStatus.ts';
 
 export interface BudgetRequest {
   tenantId:string;taskId?:string|null;idempotencyKey:string;
