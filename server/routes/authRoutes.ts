@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Router, type Response } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { env } from '../config/env.ts';
 import { db, type DbUser } from '../db/sqlite.ts';
 import {
@@ -20,6 +20,115 @@ import {
 } from '../middleware/auth.ts';
 
 export const authRoutes = Router();
+
+type PgHandler = (req:AuthedRequest,res:Response)=>Promise<void>;
+function postgresRoute(handler:PgHandler) {
+  return (req:Request,res:Response,next:NextFunction):void => {
+    if (!(process.env.DATABASE_URL||'').trim()) { next(); return; }
+    void handler(req as AuthedRequest,res).catch(() => {
+      if (!res.headersSent) res.status(503).json({error:'Authentication service is temporarily unavailable.'});
+    });
+  };
+}
+async function postgresAuthRepository() {
+  if (!env.sessionSecret) throw new Error('AUTH_STORAGE_NOT_CONFIGURED');
+  const [{getPostgresPool},{PostgresAuthRepository}] = await Promise.all([
+    import('../db/postgres/pool.ts'),
+    import('../db/postgres/authRepository.ts'),
+  ]);
+  const pool=await getPostgresPool();
+  return {pool,repository:new PostgresAuthRepository(pool,{sessionSecret:env.sessionSecret})};
+}
+function publicAuthUser(user:import('../db/postgres/authRepository.ts').PublicAuthUser) {
+  return {id:user.id,email:user.email,name:user.name,role:user.role,status:user.status,
+    daily_limit_override:user.daily_limit_override,created_at:user.created_at};
+}
+function postgresSessionResponse(req:AuthedRequest,res:Response,session:{token:string;expiresAt:Date},user:import('../db/postgres/authRepository.ts').PublicAuthUser) {
+  setSessionCookie(req,res,session.token,session.expiresAt.getTime());
+  res.json({token:session.token,expiresAt:session.expiresAt.getTime(),user:publicAuthUser(user),limits:getRateLimits(user.role,user.daily_limit_override)});
+}
+
+// PostgreSQL-first Auth routes. The SQLite handlers below remain as an explicit
+// compatibility path only when DATABASE_URL is not configured.
+authRoutes.get('/admin-status',postgresRoute(async(req,res)=>{
+  const {repository}=await postgresAuthRepository();
+  const claimed=Boolean(await repository.getAdminConfig('admin_passcode_hash'));
+  res.json({envConfigured:Boolean(env.adminPasscode),claimed,needsSetup:!env.adminPasscode&&!claimed,currentRole:req.auth?.role||'guest'});
+}));
+authRoutes.post('/ws-ticket',rateLimitAuth,postgresRoute(async(req,res)=>{
+  const auth=req.auth||{user:null,tokenHash:null,actorKey:getActorKey(req),role:'guest' as const,authSource:'none' as const};
+  res.json({ticket:createWsTicket(auth),expiresInSec:45});
+}));
+authRoutes.post('/register',rateLimitAuth,postgresRoute(async(req,res)=>{
+  const body=req.body as Record<string,unknown>;
+  const {normalizeEmail,normalizeDisplayName,validatePassword}=await import('../security/inputValidation.ts');
+  const email=normalizeEmail(body.email),name=normalizeDisplayName(body.name),password=validatePassword(body.password);
+  if(!email.ok||!name.ok||!password.ok){res.status(400).json({error:'Email, name, or password is invalid.'});return;}
+  const {repository}=await postgresAuthRepository();
+  const existing=await repository.findUserByEmail(email.value);
+  if(existing){res.status(409).json({error:'An account with this email already exists.'});return;}
+  try {
+    const user=await repository.createUser({id:crypto.randomUUID(),email:email.value,name:name.value,passwordHash:(await import('../db/postgres/authRepository.ts')).hashPassword(password.value)});
+    const session=await repository.createSession(user.id);
+    postgresSessionResponse(req,res,session,user);
+    res.status(201);
+  } catch(error) {
+    const code=error&&typeof error==='object'&&'code' in error?String((error as {code?:unknown}).code):'';
+    if(code==='23505'){res.status(409).json({error:'An account with this email already exists.'});return;}
+    throw error;
+  }
+}));
+authRoutes.post('/login',rateLimitAuth,postgresRoute(async(req,res)=>{
+  const body=req.body as Record<string,unknown>;
+  const {normalizeEmail,validatePassword}=await import('../security/inputValidation.ts');
+  const email=normalizeEmail(body.email),password=validatePassword(body.password);
+  if(!email.ok||!password.ok){res.status(400).json({error:'Email and password are required.'});return;}
+  const {repository}=await postgresAuthRepository();
+  const user=await repository.findUserByEmail(email.value);
+  const {verifyPassword:verify}=await import('../db/postgres/authRepository.ts');
+  if(!user||!verify(password.value,user.password_hash)){res.status(401).json({error:'Invalid email or password.'});return;}
+  if(user.status!=='active'){res.status(403).json({error:'This account has been disabled by an administrator.'});return;}
+  const session=await repository.createSession(user.id);
+  postgresSessionResponse(req,res,session,publicAuthUser(user));
+}));
+authRoutes.post('/logout',postgresRoute(async(req,res)=>{
+  const tokenHash=req.auth?.tokenHash;
+  if(tokenHash){const {repository}=await postgresAuthRepository();await repository.revokeSessionHash(tokenHash);}
+  clearSessionCookie(req,res);res.json({ok:true});
+}));
+authRoutes.get('/me',postgresRoute(async(req,res)=>{
+  const auth=req.auth,role=auth?.role||'guest';
+  res.json({user:auth?.user||null,role,limits:getRateLimits(role,auth?.user?.daily_limit_override),dailyUsed:null});
+}));
+authRoutes.post('/claim-admin',rateLimitAuth,postgresRoute(async(req,res)=>{
+  const auth=req.auth,user=auth?.user;
+  if(!user){res.status(401).json({error:'Sign in first before claiming or elevating admin access.'});return;}
+  const {validatePasscode}=await import('../security/inputValidation.ts');
+  const checked=validatePasscode((req.body as Record<string,unknown>).passcode);
+  if(!checked.ok){res.status(400).json({error:'Admin passcode is invalid.'});return;}
+  const {pool,repository}=await postgresAuthRepository();
+  if(env.adminPasscode){
+    if(!safeCompareText(checked.value,env.adminPasscode)){res.status(403).json({error:'Incorrect administrator passcode.'});return;}
+  } else {
+    const existing=await repository.getAdminConfig('admin_passcode_hash');
+    if(!existing){
+      const hash=(await import('../db/postgres/authRepository.ts')).hashPassword(checked.value);
+      const inserted=await pool.query("INSERT INTO admin_config(key,value,updated_at) VALUES('admin_passcode_hash',$1,now()) ON CONFLICT(key) DO NOTHING",[hash]);
+      if(inserted.rowCount!==1){res.status(409).json({error:'Admin passcode was already claimed. Enter the existing passcode.'});return;}
+    } else {
+      const valid=(await import('../db/postgres/authRepository.ts')).verifyPassword(checked.value,existing);
+      if(!valid){res.status(403).json({error:'Incorrect administrator passcode.'});return;}
+    }
+  }
+  const updated=await repository.updateUser(user.id,{role:'admin'});
+  if(!updated){res.status(404).json({error:'User account not found.'});return;}
+  res.json({ok:true,mode:env.adminPasscode?'verified-env':'verified-or-first-run',user:publicAuthUser(updated),limits:getRateLimits('admin',updated.daily_limit_override)});
+}));
+authRoutes.post('/google',rateLimitAuth,postgresRoute(async(_req,res)=>{
+  // The legacy endpoint trusts client-supplied email/googleId. Do not preserve
+  // that account-takeover risk during PostgreSQL cutover.
+  res.status(501).json({error:'Google sign-in requires server-side credential verification and is not enabled in PostgreSQL mode.'});
+}));
 
 function safeCompareText(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf8');
