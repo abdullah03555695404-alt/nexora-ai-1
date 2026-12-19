@@ -44,6 +44,16 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
     assert.ok(second.skipped.includes('005_facebook_oauth_storage'));
     assert.ok(second.skipped.includes('006_canonical_queue_running'));
     assert.ok(second.skipped.includes('007_canonical_agent_run_states'));
+    assert.ok(second.skipped.includes('008_distributed_alert_throttle'));
+    const {claimDistributedAlertSlot}=await import('../monitoring/alerts.ts');
+    const alertKey='integration-alert-'+suffix;
+    const alertClaims=await Promise.all([
+      claimDistributedAlertSlot(pool,alertKey,60_000),
+      claimDistributedAlertSlot(pool,alertKey,60_000)
+    ]);
+    assert.equal(alertClaims.filter(Boolean).length,1,'only one worker may claim a shared alert slot');
+    await pool.query('UPDATE ops_alert_throttle SET last_sent_at=now()-interval \'2 minutes\' WHERE alert_key=$1',[alertKey]);
+    assert.equal(await claimDistributedAlertSlot(pool,alertKey,60_000),true,'alert slot becomes available after the throttle window');
     const agentStatusConstraint=await pool.query<{definition:string}>("SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='company_agent_runs'::regclass AND conname='company_agent_runs_status_check'");
     assert.match(agentStatusConstraint.rows[0]?.definition||'',/succeeded.*dead_letter/);
     const legacyLeases=await pool.query<{count:string}>("SELECT count(*)::text AS count FROM tasks WHERE state='leased'");
@@ -108,6 +118,7 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
         if(value===undefined)delete process.env[key];else process.env[key]=value;
       }
       await pool.query("DELETE FROM facebook_oauth_tokens WHERE user_id=$1",[ownerId]);
+    await pool.query("DELETE FROM ops_alert_throttle WHERE alert_key=$1",['integration-alert-'+suffix]);
       await pool.query("DELETE FROM facebook_oauth_states WHERE user_id=$1",[ownerId]);
     }
 
