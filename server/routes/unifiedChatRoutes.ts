@@ -20,6 +20,7 @@ import {
   PROVIDER_PRIORITY,
   sanitizeProviderError,
   streamProviderReply,
+  validateChatImages,
   type ChatTurn,
   type ProviderId,
   type ProviderSelectId,
