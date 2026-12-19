@@ -10,7 +10,7 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
     const [{getPostgresPool,closePostgresPool},{runPostgresMigrations},
       {provisionTenantForOwner},{withTenant},
       {claimTenantTask,recoverTenantLeases,reserveTenantBudget},
-      {queueSocialPost,confirmSocialPost,publishOneSocialPost,blockedSocialAdapters}]=await Promise.all([
+      {queueSocialPost,confirmSocialPost,scheduleApprovedSocialPost,publishOneSocialPost,blockedSocialAdapters}]=await Promise.all([
       import('../db/postgres/pool.ts'),import('../db/postgres/migrate.ts'),
       import('../db/postgres/tenantIdentity.ts'),import('../db/postgres/tenant.ts'),
       import('../agents/tenantQueue.ts'),
@@ -118,6 +118,7 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
       assert.ok(post.confirmationUrl);
       const confirmationToken=new URL(post.confirmationUrl!).searchParams.get('token')!;
       await confirmSocialPost(pool,{tenantId:tenantA,postId:post.id,token:confirmationToken});
+      await scheduleApprovedSocialPost(pool,{tenantId:tenantA,postId:post.id,scheduledAt:new Date(Date.now()-1000).toISOString()});
       const blockedPublish=await publishOneSocialPost(pool,tenantA,blockedSocialAdapters());
       assert.equal(blockedPublish.status,'retry_scheduled','missing OAuth adapter must never publish');
       const postState=await withTenant(pool,{tenantId:tenantA},client=>
