@@ -78,7 +78,8 @@ export async function completeFacebookOAuth(code:string,state:string){
  const page=rows.find(row=>String(row.id||'')===c.pageId);
  if(!page||typeof page.access_token!=='string')throw new Error('FACEBOOK_PAGE_ACCESS_NOT_GRANTED');
  const ttl=Number(long.expires_in)||60*24*60*60;
- storeToken('nexora-facebook-user',long.access_token,Date.now()+ttl*1000);\n storeToken('nexora-facebook-page',page.access_token,Date.now()+ttl*1000);
+ storeToken('nexora-facebook-user',long.access_token,Date.now()+ttl*1000);
+ storeToken('nexora-facebook-page',page.access_token,Date.now()+ttl*1000);
  return {userId,connected:true,expiresAt:Date.now()+ttl*1000};
 }
 export async function refreshFacebookPageToken(){
@@ -86,7 +87,7 @@ export async function refreshFacebookPageToken(){
  db.prepare(`CREATE TABLE IF NOT EXISTS facebook_oauth_tokens(
   user_id TEXT PRIMARY KEY,ciphertext TEXT NOT NULL,iv TEXT NOT NULL,tag TEXT NOT NULL,
   expires_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)`).run();
- const row=db.prepare('SELECT ciphertext,iv,tag,expires_at AS expiresAt FROM facebook_oauth_tokens WHERE user_id=?').get('nexora-facebook-page') as StoredToken|undefined;
+ const row=db.prepare('SELECT ciphertext,iv,tag,expires_at AS expiresAt FROM facebook_oauth_tokens WHERE user_id=?').get('nexora-facebook-user') as StoredToken|undefined;
  if(!row)throw new Error('FACEBOOK_OAUTH_NOT_CONNECTED');
  const current=decryptToken(row,c.encryptionKey);
  const url=new URL('https://graph.facebook.com/oauth/access_token');
@@ -95,13 +96,20 @@ export async function refreshFacebookPageToken(){
  const refreshed=await graph(url.toString());
  if(typeof refreshed.access_token!=='string')throw new Error('FACEBOOK_TOKEN_REFRESH_FAILED');
  const ttl=Number(refreshed.expires_in)||60*24*60*60;
- storePageToken(refreshed.access_token,Date.now()+ttl*1000);
+ const pagesUrl=new URL('https://graph.facebook.com/v27.0/me/accounts');
+ pagesUrl.searchParams.set('fields','id,access_token');pagesUrl.searchParams.set('access_token',refreshed.access_token);
+ const pages=await graph(pagesUrl.toString());
+ const rows=Array.isArray(pages.data)?pages.data as Array<Record<string,unknown>>:[];
+ const page=rows.find(item=>String(item.id||'')===c.pageId);
+ if(!page||typeof page.access_token!=='string')throw new Error('FACEBOOK_PAGE_ACCESS_NOT_GRANTED');
+ storeToken('nexora-facebook-user',refreshed.access_token,Date.now()+ttl*1000);
+ storeToken('nexora-facebook-page',page.access_token,Date.now()+ttl*1000);
  return {refreshed:true,expiresAt:Date.now()+ttl*1000};
 }
 export function getStoredFacebookPageToken():string|null{
  try{
   const c=credentials();
-  const row=db.prepare('SELECT ciphertext,iv,tag,expires_at FROM facebook_oauth_tokens WHERE user_id=?').get('nexora-facebook-page') as StoredToken|undefined;
+  const row=db.prepare('SELECT ciphertext,iv,tag,expires_at AS expiresAt FROM facebook_oauth_tokens WHERE user_id=?').get('nexora-facebook-page') as StoredToken|undefined;
   if(!row||row.expiresAt<=Date.now())return null;
   return decryptToken(row,c.encryptionKey);
  }catch{return null;}
