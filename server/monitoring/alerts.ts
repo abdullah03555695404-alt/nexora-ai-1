@@ -4,7 +4,7 @@ const DEDUPE_MS = 5 * 60_000;
 /** Send a minimal operational alert. Never include request bodies, tokens, or provider secrets. */
 export async function notifyOpsAlert(event: string, detail: string): Promise<void> {
   const safeEvent = event.replace(/[^a-z0-9_.-]/gi, '_').slice(0, 80);
-  const safeDetail = detail.replace(/[\r\n\t]+/g, ' ').slice(0, 240);
+  const safeDetail = detail.replace(/[\r\n\t]+/g, ' ').replace(/Bearer\s+[^\s,;]+/gi, 'Bearer [REDACTED]').replace(/(access_token|refresh_token|page_access_token|api[_-]?key|secret|password)\s*[:=]\s*[^\s&,;]+/gi, '$1=[REDACTED]').slice(0, 240);
   const now = Date.now();
   const last = recent.get(safeEvent) || 0;
   if (now - last < DEDUPE_MS) return;
