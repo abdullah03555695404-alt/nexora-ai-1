@@ -459,9 +459,16 @@ export function recordUsageLog(params: {
       try{
         await client.query('BEGIN');
         await client.query("SELECT set_config('app.worker_control','true',true)");
+        const tenant=await client.query<{tenant_id:string}>(
+          "SELECT COALESCE((SELECT tenant_id FROM tenant_memberships WHERE user_id=$1 LIMIT 1),(SELECT id FROM tenants WHERE slug='legacy-default')) AS tenant_id",
+          [params.userId || 'anonymous']
+        );
+        const tenantId=tenant.rows[0]?.tenant_id;
+        if(!tenantId)throw new Error('USAGE_TENANT_NOT_FOUND');
+        await client.query("SELECT set_config('app.tenant_id',$1,true)",[tenantId]);
         await client.query(
-          "INSERT INTO audit_logs(tenant_id,actor,event,entity_type,entity_id,details) SELECT COALESCE((SELECT tenant_id FROM tenant_memberships WHERE user_id=$2 LIMIT 1),(SELECT id FROM tenants WHERE slug='legacy-default')),$1,'usage.recorded','user',$2,$3::jsonb",
-          [params.userId || 'anonymous',params.userId || 'anonymous',
+          "INSERT INTO audit_logs(tenant_id,actor,event,entity_type,entity_id,details) VALUES($1,$2,'usage.recorded','user',$3,$4::jsonb)",
+          [tenantId,params.userId || 'system:usage',params.userId || 'anonymous',
             JSON.stringify({route:params.route,provider:params.provider,model:params.model,
               status:params.status,latencyMs:Math.max(0,Math.round(params.latencyMs))})]
         );
