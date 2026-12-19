@@ -9,8 +9,8 @@ test('distributed alert throttle uses an atomic PostgreSQL upsert',async()=>{
   const pool={
     query:async(sql:string,params:unknown[]=[])=>{
       calls++;
-      assert.match(sql,/ON CONFLICT\\(alert_key\\) DO UPDATE/);
-      assert.match(sql,/last_sent_at <= now\\(\\)/);
+      assert.match(sql,/ON CONFLICT\(alert_key\) DO UPDATE/);
+      assert.match(sql,/last_sent_at <= now\(\)/);
       assert.equal(params[0],'worker_fatal_exception');
       if(claimed)return {rows:[],rowCount:0};
       claimed=true;
