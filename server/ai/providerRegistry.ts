@@ -498,7 +498,10 @@ async function generateSingleProviderReply(params: {
 
     if (params.provider === 'openrouter') {
       if (!env.openRouterApiKey) throw new Error('OPENROUTER_API_KEY is not configured on the server.');
-      const chosen = resolveProviderModel('openrouter', params.model);
+      const hasImageInput = params.turns.some((turn) => Boolean(turn.imageBase64));
+      const chosen = hasImageInput
+        ? 'google/gemma-3-27b-it:free'
+        : resolveProviderModel('openrouter', params.model);
       const res = await runOpenAiCompatible({
         url: 'https://openrouter.ai/api/v1/chat/completions',
         headers: { Authorization: `Bearer ${env.openRouterApiKey}` },
@@ -759,7 +762,10 @@ async function streamSingleProviderReply(params: {
 
     if (params.provider === 'openrouter') {
       if (!env.openRouterApiKey) throw new Error('OPENROUTER_API_KEY is not configured on the server.');
-      const chosen = resolveProviderModel('openrouter', params.model);
+      const hasImageInput = params.turns.some((turn) => Boolean(turn.imageBase64));
+      const chosen = hasImageInput
+        ? 'google/gemma-3-27b-it:free'
+        : resolveProviderModel('openrouter', params.model);
       const res = await runOpenAiCompatible({
         url: 'https://openrouter.ai/api/v1/chat/completions',
         headers: { Authorization: `Bearer ${env.openRouterApiKey}` },
