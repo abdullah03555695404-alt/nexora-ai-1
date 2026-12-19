@@ -129,12 +129,56 @@ function pruneWindow(map: Map<string, number[]>, cutoff: number): void {
   }
 }
 
-export function rateLimitAuth(req: Request, res: Response, next: NextFunction): void {
+export async function rateLimitAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   const actorKey = getActorKey(req);
   const now = Date.now();
   const oneMinuteAgo = now - 60_000;
-  pruneWindow(authBurstWindow, oneMinuteAgo);
 
+  // In PostgreSQL mode, use an atomic shared counter so attempts are limited
+  // across serverless instances. Only a one-way hash of the actor key is stored.
+  if ((process.env.DATABASE_URL || '').trim()) {
+    try {
+      const actorKeyHash = crypto.createHash('sha256').update(actorKey).digest('hex');
+      const { getPostgresPool } = await import('../db/postgres/pool.ts');
+      const pool = await getPostgresPool();
+      const result = await pool.query<{ attempts: number | string }>(
+        `INSERT INTO auth_rate_limits(actor_key_hash,window_started_at,attempts,updated_at)
+         VALUES($1,date_trunc('minute',now()),1,now())
+         ON CONFLICT(actor_key_hash) DO UPDATE SET
+           window_started_at=CASE
+             WHEN auth_rate_limits.window_started_at <= now()-interval '1 minute'
+             THEN date_trunc('minute',now())
+             ELSE auth_rate_limits.window_started_at
+           END,
+           attempts=CASE
+             WHEN auth_rate_limits.window_started_at <= now()-interval '1 minute'
+             THEN 1
+             ELSE auth_rate_limits.attempts+1
+           END,
+           updated_at=now()
+         WHERE auth_rate_limits.window_started_at <= now()-interval '1 minute'
+            OR auth_rate_limits.attempts < 15
+         RETURNING attempts`,
+        [actorKeyHash]
+      );
+      if (result.rowCount !== 1) {
+        res.status(429).json({
+          error: 'Too many authentication attempts. Please wait a minute and try again.',
+        });
+        return;
+      }
+      next();
+      return;
+    } catch {
+      // Fail closed: never fall back to a per-instance memory counter when
+      // PostgreSQL is authoritative, or replicas could bypass the shared limit.
+      res.status(503).json({ error: 'Authentication protection is temporarily unavailable.' });
+      return;
+    }
+  }
+
+  // Single-process compatibility mode for SQLite deployments.
+  pruneWindow(authBurstWindow, oneMinuteAgo);
   const recent = (authBurstWindow.get(actorKey) || []).filter((ts) => ts > oneMinuteAgo);
   if (recent.length >= 15) {
     res.status(429).json({
