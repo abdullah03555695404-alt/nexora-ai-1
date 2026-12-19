@@ -33,6 +33,15 @@ DROP TABLE IF EXISTS a2a_inbox;
 DROP TABLE IF EXISTS builder_projects;
 DROP TABLE IF EXISTS publications;
 
+-- Roll back dependent tables introduced by migration 003 before removing
+-- the composite tasks(tenant_id,id) key from migration 001.
+DROP TABLE IF EXISTS company_agent_runs;
+DROP TABLE IF EXISTS company_artifacts;
+DROP TABLE IF EXISTS company_runs;
+DROP TABLE IF EXISTS company_schedules;
+DROP TABLE IF EXISTS connector_accounts;
+DROP TABLE IF EXISTS connector_events;
+
 ALTER TABLE dead_letter_queue DROP CONSTRAINT IF EXISTS dead_letter_tenant_task_fk;
 ALTER TABLE dead_letter_queue DROP CONSTRAINT IF EXISTS dead_letter_tenant_task_uq;
 ALTER TABLE dead_letter_queue DROP CONSTRAINT IF EXISTS dead_letter_tenant_fk;
