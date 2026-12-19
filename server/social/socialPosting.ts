@@ -52,7 +52,7 @@ export async function queueSocialPost(pool:PgPool,input:{
        VALUES($1,$2,$3,$4,$5::jsonb,CASE WHEN $7='passed' THEN 'pending' ELSE 'blocked' END,$6)
        ON CONFLICT(tenant_id,idempotency_key) DO NOTHING
        RETURNING id,status`,
-      [input.tenantId,input.publicationId||null,input.platform,input.idempotencyKey,JSON.stringify(input.content),hash(token),review.status]
+      [input.tenantId,input.publicationId||null,input.platform,input.idempotencyKey,JSON.stringify(input.content),hash(token),review.status,JSON.stringify(review.reasons)]
     );
     if(inserted.rowCount===0){
       const existing=await client.query<{id:string;status:string}>(
@@ -75,7 +75,7 @@ export async function confirmSocialPost(pool:PgPool,input:{
   const digest=hash(input.token);
   return withTenant(pool,{tenantId:input.tenantId},async client=>{
     const r=await client.query(
-      `UPDATE social_posts SET status='approved',confirmation_token_hash=NULL,updated_at=now()
+      `UPDATE social_posts SET status='queued',confirmation_token_hash=NULL,reviewed_at=now(),updated_at=now()
        WHERE tenant_id=$1 AND id=$2 AND status='pending' AND policy_status='passed' AND confirmation_token_hash=$3
        RETURNING id,platform,status`,
       [input.tenantId,input.postId,digest]
@@ -91,7 +91,7 @@ export async function scheduleApprovedSocialPost(pool:PgPool,input:{tenantId:str
  if(!Number.isFinite(when.getTime())||when.getTime()<Date.now()-60000||when.getTime()>Date.now()+365*86400000)throw new Error('SCHEDULE_TIME_OUT_OF_RANGE');
  return withTenant(pool,{tenantId:input.tenantId},async client=>{
   const r=await client.query(`UPDATE social_posts SET scheduled_at=$1,available_at=$1,updated_at=now()
-   WHERE tenant_id=$2 AND id=$3 AND status='approved' AND policy_status='passed'
+   WHERE tenant_id=$2 AND id=$3 AND status='queued' AND policy_status='passed'
    RETURNING id,platform,status,scheduled_at`,[when.toISOString(),input.tenantId,input.postId]);
   if(r.rowCount!==1)throw new Error('POST_MUST_BE_POLICY_CLEARED_AND_APPROVED_BEFORE_SCHEDULING');
   return r.rows[0];
