@@ -74,7 +74,10 @@ export function createTaskHandlers():TaskHandlers{
   };
   return {
     research:textHandler,code:textHandler,website:textHandler,app:textHandler,
-    writing:textHandler,image:async()=>{throw new Error('IMAGE_RENDERER_NOT_CONFIGURED');},
-    video:async()=>{throw new Error('VIDEO_RENDERER_NOT_CONFIGURED');}
+    writing:textHandler,qa:textHandler,
+    image:async()=>{throw new Error('IMAGE_RENDERER_NOT_CONFIGURED; configure a server-side image connector before enabling this specialist.');},
+    audio:async()=>{throw new Error('AUDIO_RENDERER_NOT_CONFIGURED; configure a server-side audio connector before enabling this specialist.');},
+    video:async()=>{throw new Error('VIDEO_RENDERER_NOT_CONFIGURED; configure a server-side video connector before enabling this specialist.');},
+    publish:async()=>{throw new Error('PUBLISHING_REQUIRES_APPROVED_SOCIAL_POST_AND_PLATFORM_OAUTH_ADAPTER.');}
   };
 }
