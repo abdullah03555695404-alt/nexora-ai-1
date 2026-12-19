@@ -115,7 +115,7 @@ export function cleanupExpiredSessions(): void {
   }
 }
 
-cleanupExpiredSessions();
+if (!(process.env.DATABASE_URL || '').trim()) cleanupExpiredSessions();
 
 function pruneWindow(map: Map<string, number[]>, cutoff: number): void {
   if (map.size <= 500) return;
@@ -450,6 +450,20 @@ export function recordUsageLog(params: {
   status: number;
   latencyMs: number;
 }): void {
+  if ((process.env.DATABASE_URL || '').trim()) {
+    // PostgreSQL audit_logs is the durable usage sink in PostgreSQL mode.
+    // Never include request bodies, tokens, IP addresses, or credential values.
+    void import('../db/postgres/pool.ts').then(async ({getPostgresPool}) => {
+      const pool=await getPostgresPool();
+      await pool.query(
+        "INSERT INTO audit_logs(actor,event,entity_type,entity_id,details) VALUES($1,'usage.recorded','user',$2,$3::jsonb)",
+        [params.userId ? 'user:'+params.userId : 'system:usage',params.userId || 'anonymous',
+          JSON.stringify({route:params.route,provider:params.provider,model:params.model,
+            status:params.status,latencyMs:Math.max(0,Math.round(params.latencyMs))})]
+      );
+    }).catch(() => { /* audit logging must not break the request */ });
+    return;
+  }
   try {
     db.prepare(
       `INSERT INTO usage_logs (actor_key, user_id, route, provider, model, status, latency_ms, created_at)
