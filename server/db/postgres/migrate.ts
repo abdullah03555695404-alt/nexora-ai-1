@@ -9,7 +9,8 @@ const ADVISORY_LOCK_ID=741_928_601;
 const here=path.dirname(fileURLToPath(import.meta.url));
 const migrations=[
   {version:'001_initial_schema',name:'initial_postgres_schema',file:path.join(here,'schema.sql')},
-  {version:'002_multi_tenant_rls',name:'multi_tenant_rls',file:path.resolve(here,'../../../migrations/001_multi_tenant_rls.sql')}
+  {version:'002_multi_tenant_rls',name:'multi_tenant_rls',file:path.resolve(here,'../../../migrations/001_multi_tenant_rls.sql')},
+  {version:'003_company_agent_runtime',name:'company_agent_runtime',file:path.resolve(here,'../../../migrations/003_company_agent_runtime.sql')}
 ] as const;
 
 function stripOuterTransaction(sql:string):string {
