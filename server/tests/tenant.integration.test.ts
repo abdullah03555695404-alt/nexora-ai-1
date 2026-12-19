@@ -9,7 +9,7 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
     process.env.PG_SSL=process.env.TEST_PG_SSL||'false';
     const [{getPostgresPool,closePostgresPool},{runPostgresMigrations},
       {provisionTenantForOwner},{withTenant},
-      {claimTenantTask,recoverTenantLeases,reserveTenantBudget},
+      {claimTenantTask,recoverTenantLeases,reserveTenantBudget,settleTenantBudget},
       {queueSocialPost,confirmSocialPost,scheduleApprovedSocialPost,publishOneSocialPost,blockedSocialAdapters}]=await Promise.all([
       import('../db/postgres/pool.ts'),import('../db/postgres/migrate.ts'),
       import('../db/postgres/tenantIdentity.ts'),import('../db/postgres/tenant.ts'),
@@ -117,6 +117,35 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
         tenantId:tenantA,idempotencyKey:'over-budget-'+suffix,
         estimatedCostMicros:1,estimatedTokens:0
       }),/TENANT_DAILY_SPEND_BUDGET_EXCEEDED/);
+
+      await withTenant(pool,{tenantId:tenantA},client=>client.query(
+        'UPDATE tenants SET daily_spend_cap_micros=1000,daily_token_cap=100 WHERE id=$1',[tenantA]
+      ));
+      const reservation=await reserveTenantBudget(pool,{
+        tenantId:tenantA,idempotencyKey:'budget-reserve-'+suffix,
+        estimatedCostMicros:600,estimatedTokens:60
+      });
+      const duplicateReservation=await reserveTenantBudget(pool,{
+        tenantId:tenantA,idempotencyKey:'budget-reserve-'+suffix,
+        estimatedCostMicros:600,estimatedTokens:60
+      });
+      assert.equal(reservation.id,duplicateReservation.id,'budget reservation is idempotent');
+      await assert.rejects(reserveTenantBudget(pool,{
+        tenantId:tenantA,idempotencyKey:'budget-over-cap-'+suffix,
+        estimatedCostMicros:401,estimatedTokens:0
+      }),/TENANT_DAILY_SPEND_BUDGET_EXCEEDED/);
+      await assert.rejects(reserveTenantBudget(pool,{
+        tenantId:tenantA,idempotencyKey:'tokens-over-cap-'+suffix,
+        estimatedCostMicros:0,estimatedTokens:41
+      }),/TENANT_DAILY_TOKEN_BUDGET_EXCEEDED/);
+      await settleTenantBudget(pool,{
+        tenantId:tenantA,provider:'test-provider',model:'test-model',
+        idempotencyKey:'budget-reserve-'+suffix,tokensIn:10,tokensOut:10,costMicros:500
+      });
+      await assert.rejects(settleTenantBudget(pool,{
+        tenantId:tenantA,provider:'test-provider',model:'test-model',
+        idempotencyKey:'budget-reserve-'+suffix,tokensIn:10,tokensOut:10,costMicros:500
+      }),/BUDGET_RESERVATION_NOT_FOUND_OR_ALREADY_SETTLED/);
 
       const post=await queueSocialPost(pool,{
         tenantId:tenantA,platform:'youtube',idempotencyKey:'social-'+suffix,
