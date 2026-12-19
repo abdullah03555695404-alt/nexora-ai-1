@@ -44,9 +44,11 @@ async function consumeState(state:string){
   throw new Error('FACEBOOK_OAUTH_STATE_EXPIRED');
  const pool=await getPostgresPool();
  await pool.query('DELETE FROM facebook_oauth_states WHERE expires_at < now()');
- try{
-  await pool.query('INSERT INTO facebook_oauth_states(nonce,user_id,expires_at) VALUES($1,$2,now()+interval \'10 minutes\')',[data.nonce,data.userId]);
- }catch{throw new Error('FACEBOOK_OAUTH_STATE_REPLAYED');}
+ const inserted=await pool.query<{nonce:string}>(
+  'INSERT INTO facebook_oauth_states(nonce,user_id,expires_at) VALUES($1,$2,now()+interval \'10 minutes\') ON CONFLICT(nonce) DO NOTHING RETURNING nonce',
+  [data.nonce,data.userId]
+ );
+ if(inserted.rows.length!==1)throw new Error('FACEBOOK_OAUTH_STATE_REPLAYED');
  return data.userId;
 }
 async function graph(url:string){
