@@ -111,6 +111,37 @@ export async function metrics(ownerId:string){
     return r.rows;
   });
 }
+export async function budgetSnapshot(ownerId:string){
+  const {pool,tenantId}=await context(ownerId);
+  return withTenant(pool,{tenantId},async client=>{
+    const tenant=await client.query<{daily_spend_cap_micros:string;daily_token_cap:string}>(
+      'SELECT daily_spend_cap_micros,daily_token_cap FROM tenants WHERE id=$1',[tenantId]
+    );
+    if(!tenant.rows[0])throw new Error('TENANT_NOT_FOUND');
+    const [spent,reserved]=await Promise.all([
+      client.query<{cost:string;tokens:string}>(
+        "SELECT COALESCE(sum(cost_micros),0)::text AS cost,COALESCE(sum(tokens_in+tokens_out),0)::text AS tokens FROM spend_ledger WHERE tenant_id=$1 AND recorded_at>=date_trunc('day',now()) AND status='settled'",
+        [tenantId]
+      ),
+      client.query<{cost:string;tokens:string}>(
+        "SELECT COALESCE(sum(reserved_cost_micros),0)::text AS cost,COALESCE(sum(reserved_tokens),0)::text AS tokens FROM budget_reservations WHERE tenant_id=$1 AND created_at>=date_trunc('day',now()) AND state='reserved'",
+        [tenantId]
+      )
+    ]);
+    const spendCap=Number(tenant.rows[0].daily_spend_cap_micros);
+    const tokenCap=Number(tenant.rows[0].daily_token_cap);
+    const spentCost=Number(spent.rows[0]?.cost||0);
+    const spentTokens=Number(spent.rows[0]?.tokens||0);
+    const reservedCost=Number(reserved.rows[0]?.cost||0);
+    const reservedTokens=Number(reserved.rows[0]?.tokens||0);
+    return {
+      dailySpendCapMicros:spendCap,spentCostMicros:spentCost,reservedCostMicros:reservedCost,
+      remainingSpendMicros:Math.max(0,spendCap-spentCost-reservedCost),
+      dailyTokenCap:tokenCap,usedTokens:spentTokens,reservedTokens,
+      remainingTokens:Math.max(0,tokenCap-spentTokens-reservedTokens)
+    };
+  });
+}
 export async function workerList(ownerId:string){
   const {pool,tenantId}=await context(ownerId);
   return withTenant(pool,{tenantId},async client=>{
