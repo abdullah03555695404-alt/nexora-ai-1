@@ -464,7 +464,7 @@ export function checkAndConsumeQuota(auth: AuthContext): {
   return { allowed: true, limits, dailyUsed };
 }
 
-export function rateLimitAi(req: AuthedRequest, res: Response, next: NextFunction): void {
+export async function rateLimitAi(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
   const auth = req.auth || {
     user: null,
     tokenHash: null,
@@ -472,6 +472,81 @@ export function rateLimitAi(req: AuthedRequest, res: Response, next: NextFunctio
     role: 'guest' as const,
     authSource: 'none' as const,
   };
+  const limits = getRateLimits(auth.role, auth.user?.daily_limit_override);
+
+  if ((process.env.DATABASE_URL || '').trim()) {
+    const minuteKey = crypto.createHash('sha256').update(auth.actorKey + ':minute').digest('hex');
+    const dayKey = crypto.createHash('sha256').update(auth.actorKey + ':day').digest('hex');
+    let client: import('../agents/postgresQueue.ts').PgClient | undefined;
+    try {
+      const { getPostgresPool } = await import('../db/postgres/pool.ts');
+      const pool = await getPostgresPool();
+      client = await pool.connect();
+      await client.query('BEGIN');
+      const minute = await client.query(
+        `INSERT INTO ai_quota_counters(counter_key,window_started_at,requests,updated_at)
+         VALUES($1,now(),1,now())
+         ON CONFLICT(counter_key) DO UPDATE SET
+           window_started_at=CASE
+             WHEN ai_quota_counters.window_started_at <= now()-interval '1 minute' THEN now()
+             ELSE ai_quota_counters.window_started_at
+           END,
+           requests=CASE
+             WHEN ai_quota_counters.window_started_at <= now()-interval '1 minute' THEN 1
+             ELSE ai_quota_counters.requests+1
+           END,
+           updated_at=now()
+         WHERE ai_quota_counters.window_started_at <= now()-interval '1 minute'
+            OR ai_quota_counters.requests < $2
+         RETURNING requests`,
+        [minuteKey, limits.perMinute]
+      );
+      if (minute.rowCount !== 1) {
+        await client.query('ROLLBACK');
+        res.status(429).json({ error: 'Too many requests in one minute. Please wait briefly and try again.', limits });
+        return;
+      }
+      const daily = await client.query(
+        `INSERT INTO ai_quota_counters(counter_key,window_started_at,requests,updated_at)
+         VALUES($1,now(),1,now())
+         ON CONFLICT(counter_key) DO UPDATE SET
+           window_started_at=CASE
+             WHEN ai_quota_counters.window_started_at <= now()-interval '24 hours' THEN now()
+             ELSE ai_quota_counters.window_started_at
+           END,
+           requests=CASE
+             WHEN ai_quota_counters.window_started_at <= now()-interval '24 hours' THEN 1
+             ELSE ai_quota_counters.requests+1
+           END,
+           updated_at=now()
+         WHERE ai_quota_counters.window_started_at <= now()-interval '24 hours'
+            OR ai_quota_counters.requests < $2
+         RETURNING requests`,
+        [dayKey, limits.perDay]
+      );
+      if (daily.rowCount !== 1) {
+        await client.query('ROLLBACK');
+        res.status(429).json({
+          error: `Daily quota reached (${limits.perDay} requests/day for ${auth.role}).`,
+          limits,
+          dailyUsed: limits.perDay,
+        });
+        return;
+      }
+      await client.query('COMMIT');
+      next();
+      return;
+    } catch {
+      if (client) {
+        try { await client.query('ROLLBACK'); } catch { /* preserve fail-closed response */ }
+      }
+      res.status(503).json({ error: 'AI quota protection is temporarily unavailable.' });
+      return;
+    } finally {
+      client?.release();
+    }
+  }
+
   const check = checkAndConsumeQuota(auth);
   if (!check.allowed) {
     res.status(429).json({
@@ -481,7 +556,6 @@ export function rateLimitAi(req: AuthedRequest, res: Response, next: NextFunctio
     });
     return;
   }
-
   next();
 }
 
