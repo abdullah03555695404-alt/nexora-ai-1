@@ -18,8 +18,8 @@ const migrations=[
 ] as const;
 
 export function stripOuterTransaction(sql:string):string {
-  return sql.replace(/^(?:\\uFEFF)?(?:\\s|--[^\\r\\n]*(?:\\r?\\n|$)|\\/\\*[\\s\\S]*?\\*\\/)*BEGIN\\s*;?/i,'')
-    .replace(/COMMIT\\s*;?\\s*$/i,'');
+  return sql.replace(/^(?:\uFEFF)?(?:\s|--[^\r\n]*(?:\r?\n|$)|\/\*[\s\S]*?\*\/)*BEGIN\s*;?/i,'')
+    .replace(/COMMIT\s*;?\s*$/i,'');
 }
 async function withClient<T>(fn:(client:PgClient)=>Promise<T>):Promise<T>{
   const pool=await getPostgresPool();
