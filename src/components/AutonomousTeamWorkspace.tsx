@@ -50,7 +50,8 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
   const [running, setRunning] = useState(false);
   const [paused, setPaused] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [savingId, setSavingId] = useState<string | null>(null);\n  const [companyRunId,setCompanyRunId]=useState<string|null>(null);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [companyRunId,setCompanyRunId]=useState<string|null>(null);
   const [opsStatus,setOpsStatus]=useState<{status:string;activeWorkers:number;tasks:Array<{state:string;count:number}>;media:Array<{status:string;count:number}>;social:Array<{status:string;count:number}>}|null>(null);
   const [opsError,setOpsError]=useState('');
   useEffect(()=>{
