@@ -1,4 +1,5 @@
 import {getPostgresPool} from '../db/postgres/pool.ts';
+import {notifyOpsAlert} from '../monitoring/alerts.ts';
 import {listTenantIdsForWorker} from '../db/postgres/tenantIdentity.ts';
 import {publishOneSocialPost} from '../social/socialPosting.ts';
 import {createSocialGatewayAdapters} from '../social/socialGatewayAdapter.ts';
@@ -13,6 +14,7 @@ export async function startSocialPublisher(signal:AbortSignal,workerId='nexora-s
   }catch(error){
    const message=error instanceof Error?error.message:'unknown social publisher error';
    process.stderr.write(`[${workerId}] ${message.slice(0,240)}\\n`);
+   void notifyOpsAlert('social_publisher_error',error instanceof Error?error.name:'unknown_error');
    await new Promise<void>(resolve=>{const timer=setTimeout(resolve,Math.min(30000,pollMs*2));signal.addEventListener('abort',()=>{clearTimeout(timer);resolve();},{once:true});});
   }
  }
