@@ -17,7 +17,7 @@ import { healthRoutes } from './routes/healthRoutes.ts';
 import { socialRoutes } from './routes/socialRoutes.ts';
 import { publicationRoutes } from './routes/publicationRoutes.ts';
 import { projectBuilderRoutes } from './routes/projectBuilderRoutes.ts';
-import { tenantRoutes } from './routes/tenantRoutes.ts';
+import { tenantRoutes } from './routes/tenantRoutes.ts';\nimport { companyDashboardRoutes } from './routes/companyDashboardRoutes.ts';
 
 const app = express();
 app.disable('x-powered-by');
@@ -45,7 +45,7 @@ app.use('/api', healthRoutes);
 app.use('/api', socialRoutes);
 app.use('/api', publicationRoutes);
 app.use('/api', projectBuilderRoutes);
-app.use('/api', tenantRoutes);
+app.use('/api', tenantRoutes);\napp.use('/api', companyDashboardRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api', aiRoutes);
 app.use('/api', unifiedChatRoutes);
