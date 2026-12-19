@@ -49,9 +49,16 @@ export interface ChatTurn {
 
 export const MAX_CHAT_IMAGE_BYTES = 8 * 1024 * 1024;
 
-export function validateChatImages(turns: ChatTurn[]): { status: 400 | 413; message: string } | null {
-  for (const turn of turns) {
-    if (!turn.imageBase64) continue;
+export function validateChatImages(turns: unknown[]): { status: 400 | 413; message: string } | null {
+  for (const item of turns) {
+    if (!item || typeof item !== 'object') {
+      return { status: 400, message: 'Each message must be a valid object.' };
+    }
+    const turn = item as ChatTurn;
+    if (turn.imageBase64 === undefined || turn.imageBase64 === '') continue;
+    if (typeof turn.imageBase64 !== 'string') {
+      return { status: 400, message: 'Image data must be a base64 string.' };
+    }
     const mimeType = (turn.imageMimeType || '').toLowerCase();
     if (!/^image\/(png|jpeg|webp|gif)$/.test(mimeType)) {
       return { status: 400, message: 'Unsupported or missing image MIME type.' };
