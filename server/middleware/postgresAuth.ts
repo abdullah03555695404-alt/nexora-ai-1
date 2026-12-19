@@ -21,25 +21,27 @@ function bearerOrCookie(req:Request):string|undefined {
 }
 /** Async PostgreSQL authentication middleware. It fails closed on DB errors. */
 export function attachPostgresAuth(repository:PostgresAuthRepository):RequestHandler {
-  return async(req:PostgresAuthedRequest,res:Response,next:NextFunction)=>{
+  return async(req,res,next)=>{
+    const authReq=req as PostgresAuthedRequest;
     const token=bearerOrCookie(req);
-    if(!token){req.postgresAuth=null;next();return;}
+    if(!token){authReq.postgresAuth=null;next();return;}
     try {
       const resolved=await repository.findSession(token);
-      if(!resolved){req.postgresAuth=null;next();return;}
-      req.postgresAuth={user:resolved.user,tokenHash:resolved.session.token_hash,role:resolved.user.role};
+      if(!resolved){authReq.postgresAuth=null;next();return;}
+      authReq.postgresAuth={user:resolved.user,tokenHash:resolved.session.token_hash,role:resolved.user.role};
       next();
     } catch {
       res.status(503).json({error:{code:'AUTH_STORAGE_UNAVAILABLE',message:'Authentication is temporarily unavailable.'}});
     }
   };
 }
-export const requirePostgresAuth:RequestHandler=(req:PostgresAuthedRequest,res,next)=>{
-  if(!req.postgresAuth){res.status(401).json({error:{code:'AUTH_REQUIRED',message:'Authentication required.'}});return;}
+export const requirePostgresAuth:RequestHandler=(req,res,next)=>{
+  if(!(req as PostgresAuthedRequest).postgresAuth){res.status(401).json({error:{code:'AUTH_REQUIRED',message:'Authentication required.'}});return;}
   next();
 };
-export const requirePostgresAdmin:RequestHandler=(req:PostgresAuthedRequest,res,next)=>{
-  if(!req.postgresAuth){res.status(401).json({error:{code:'AUTH_REQUIRED',message:'Authentication required.'}});return;}
-  if(req.postgresAuth.role!=='admin'){res.status(403).json({error:{code:'ADMIN_REQUIRED',message:'Administrator permission required.'}});return;}
+export const requirePostgresAdmin:RequestHandler=(req,res,next)=>{
+  const auth=(req as PostgresAuthedRequest).postgresAuth;
+  if(!auth){res.status(401).json({error:{code:'AUTH_REQUIRED',message:'Authentication required.'}});return;}
+  if(auth.role!=='admin'){res.status(403).json({error:{code:'ADMIN_REQUIRED',message:'Administrator permission required.'}});return;}
   next();
 };
