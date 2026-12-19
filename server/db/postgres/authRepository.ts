@@ -43,6 +43,30 @@ export class PostgresAuthRepository {
     if(!r.rows[0]) throw new Error('USER_CREATE_FAILED');
     return publicUser(r.rows[0]);
   }
+  async createUserWithSession(input:{id:string;email:string;name:string;passwordHash:string;tenantSlug?:string}):Promise<{user:PublicAuthUser;session:{token:string;tokenHash:string;expiresAt:Date}}> {
+    const client=await this.pool.connect();
+    try{
+      await client.query('BEGIN');
+      const created=await client.query<AuthUser>(
+        "INSERT INTO users(id,email,name,password_hash,role,status) VALUES($1,lower($2),$3,$4,'member','active') RETURNING id,email,name,password_hash,role,status,daily_limit_override,created_at",
+        [required(input.id,'USER_ID'),required(input.email,'EMAIL'),required(input.name,'NAME'),required(input.passwordHash,'PASSWORD_HASH')]);
+      const row=created.rows[0];
+      if(!row)throw new Error('USER_CREATE_FAILED');
+      const membership=await client.query(
+        "INSERT INTO tenant_memberships(user_id,tenant_id,role) SELECT $1,id,'member' FROM tenants WHERE slug=$2 ON CONFLICT(user_id) DO NOTHING",
+        [row.id,input.tenantSlug||'legacy-default']);
+      if(membership.rowCount!==1)throw new Error('DEFAULT_TENANT_MEMBERSHIP_FAILED');
+      const token=createOpaqueSessionToken();
+      const tokenHash=hashSessionToken(token,this.options.sessionSecret);
+      const expiresAt=new Date(this.now()+this.ttl);
+      await client.query('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,$3)',[tokenHash,row.id,expiresAt]);
+      await client.query('COMMIT');
+      return {user:publicUser(row),session:{token,tokenHash,expiresAt}};
+    }catch(error){
+      try{await client.query('ROLLBACK');}catch{/* preserve original error */}
+      throw error;
+    }finally{client.release();}
+  }
   async findUserByEmail(email:string):Promise<AuthUser|null> {
     const r=await this.pool.query<AuthUser>('SELECT id,email,name,password_hash,role,status,daily_limit_override,created_at FROM users WHERE email=lower($1) LIMIT 1',[required(email,'EMAIL')]);
     return r.rows[0]||null;
