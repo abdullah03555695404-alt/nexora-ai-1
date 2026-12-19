@@ -42,6 +42,9 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
     assert.ok(second.skipped.includes('001_initial_schema'));
     assert.ok(second.skipped.includes('002_multi_tenant_rls'));
     assert.ok(second.skipped.includes('005_facebook_oauth_storage'));
+    assert.ok(second.skipped.includes('006_canonical_queue_running'));
+    const legacyLeases=await pool.query<{count:string}>(\"SELECT count(*)::text AS count FROM tasks WHERE state='leased'\");
+    assert.equal(legacyLeases.rows[0]?.count,'0');
     const oauthTables=await pool.query<{name:string}>("SELECT table_name AS name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('facebook_oauth_states','facebook_oauth_tokens')");
     assert.deepEqual(oauthTables.rows.map(row=>row.name).sort(),['facebook_oauth_states','facebook_oauth_tokens']);
     const previousEnv={FB_APP_ID:process.env.FB_APP_ID,FB_APP_SECRET:process.env.FB_APP_SECRET,
