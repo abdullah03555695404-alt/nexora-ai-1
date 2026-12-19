@@ -5,7 +5,8 @@ import { PostgresAuthRepository, hashPassword, verifyPassword, hashSessionToken 
 
 function mockPool(handler:(sql:string,params:unknown[])=>PgResult<unknown>):PgPool {
   return {
-    async connect(){ throw new Error('NOT_USED'); },
+    async connect(){ return {query:async<T=Record<string,unknown>>(sql:string,params:unknown[]=[])=>
+      handler(sql,params) as PgResult<T>,release(){}}; },
     async query<T=Record<string,unknown>>(sql:string,params:unknown[]=[]):Promise<PgResult<T>> {
       return handler(sql,params) as PgResult<T>;
     }
@@ -46,7 +47,10 @@ test('repository rejects missing session secret before database access',()=>{
 test('session remains discoverable after repository recreation (mock restart simulation)',async()=>{
   let stored:{tokenHash:string;userId:string;expiresAt:Date}|null=null;
   const pool:PgPool={
-    async connect(){throw new Error('NOT_USED');},
+    async connect(){return {query:async<T=Record<string,unknown>>(sql:string,params:unknown[]=[])=>
+      { if(sql.startsWith('BEGIN')||sql.startsWith('COMMIT')||sql.startsWith('ROLLBACK')||sql.includes('set_config'))return {rows:[],rowCount:1} as PgResult<T>;
+        if(sql.startsWith('UPDATE tenant_memberships')||sql.startsWith('DELETE FROM tenant_memberships'))return {rows:[],rowCount:1} as PgResult<T>;
+        throw new Error('UNEXPECTED_CLIENT_QUERY'); },release(){}};},
     async query<T=Record<string,unknown>>(sql:string,params:unknown[]=[]):Promise<PgResult<T>>{
       if(sql.startsWith('INSERT INTO sessions')){stored={tokenHash:String(params[0]),userId:String(params[1]),expiresAt:params[2] as Date};return {rows:[],rowCount:1};}
       if(sql.includes('FROM sessions s JOIN users u')){
