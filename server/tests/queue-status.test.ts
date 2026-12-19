@@ -7,6 +7,8 @@ describe('shared queue status contract',()=>{
   assert.equal(normalizeQueueStatus('retry'),'retry_wait');
   assert.equal(normalizeQueueStatus('done'),'succeeded');
   assert.equal(normalizeQueueStatus('dead-letter'),'dead_letter');
+  assert.equal(normalizeQueueStatus('blocked'),'dead_letter');
+  assert.equal(normalizeQueueStatus('retry'),'retry_wait');
  });
  it('rejects unknown values and maps pending for legacy workers',()=>{
   assert.throws(()=>normalizeQueueStatus('unknown'),/QUEUE_STATUS_INVALID/);
