@@ -97,7 +97,8 @@ export async function scheduleApprovedSocialPost(pool:PgPool,input:{tenantId:str
   return r.rows[0];
  });
 }
-\nexport async function publishOneSocialPost(
+
+export async function publishOneSocialPost(
   pool:PgPool,tenantId:string,adapters:SocialAdapters
 ){
   const post=await withTenant(pool,{tenantId},async client=>{
