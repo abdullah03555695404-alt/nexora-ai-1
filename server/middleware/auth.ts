@@ -456,8 +456,8 @@ export function recordUsageLog(params: {
     void import('../db/postgres/pool.ts').then(async ({getPostgresPool}) => {
       const pool=await getPostgresPool();
       await pool.query(
-        "INSERT INTO audit_logs(actor,event,entity_type,entity_id,details) VALUES($1,'usage.recorded','user',$2,$3::jsonb)",
-        [params.userId ? 'user:'+params.userId : 'system:usage',params.userId || 'anonymous',
+        "INSERT INTO audit_logs(tenant_id,actor,event,entity_type,entity_id,details) SELECT COALESCE((SELECT tenant_id FROM tenant_memberships WHERE user_id=$2 LIMIT 1),(SELECT id FROM tenants WHERE slug='legacy-default')),$1,'usage.recorded','user',$2,$3::jsonb",
+        [params.userId || 'anonymous',params.userId || 'anonymous',
           JSON.stringify({route:params.route,provider:params.provider,model:params.model,
             status:params.status,latencyMs:Math.max(0,Math.round(params.latencyMs))})]
       );
