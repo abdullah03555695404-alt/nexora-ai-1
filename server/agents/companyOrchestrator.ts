@@ -28,7 +28,7 @@ function parsePlan(raw:string):PlannedSpecialistTask[]{
     const title=String(item?.title||'').trim();
     const prompt=String(item?.prompt||'').trim();
     const dependsOn=Array.isArray(item?.dependsOn)?item.dependsOn.filter((n:any)=>Number.isInteger(n)&&n>=0&&n<index):[];
-    if(!allowedKinds.has(kind)||!allowedSpecialists.has(specialist)||!title||!prompt||prompt.length>12000)
+    if(!allowedKinds.has(kind)||!allowedSpecialists.has(specialist as SpecialistKey)||!title||!prompt||prompt.length>12000)
       throw new Error('ORCHESTRATOR_PLAN_ITEM_INVALID');
     if(specialistFor[kind]!==specialist)throw new Error('ORCHESTRATOR_SPECIALIST_KIND_MISMATCH');
     return {specialist:specialist as SpecialistKey,kind:kind as PlannedSpecialistTask['kind'],
