@@ -11,7 +11,8 @@ const migrations=[
   {version:'001_initial_schema',name:'initial_postgres_schema',file:path.join(here,'schema.sql')},
   {version:'002_multi_tenant_rls',name:'multi_tenant_rls',file:path.resolve(here,'../../../migrations/001_multi_tenant_rls.sql')},
   {version:'003_company_agent_runtime',name:'company_agent_runtime',file:path.resolve(here,'../../../migrations/003_company_agent_runtime.sql')},
-  {version:'004_media_social_pipeline',name:'media_social_pipeline',file:path.resolve(here,'../../../migrations/004_media_social_pipeline.sql')}
+  {version:'004_media_social_pipeline',name:'media_social_pipeline',file:path.resolve(here,'../../../migrations/004_media_social_pipeline.sql')},
+  {version:'005_facebook_oauth_storage',name:'facebook_oauth_storage',file:path.resolve(here,'../../../migrations/005_facebook_oauth_storage.sql')}
 ] as const;
 
 function stripOuterTransaction(sql:string):string {
