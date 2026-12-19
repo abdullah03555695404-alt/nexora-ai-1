@@ -146,6 +146,12 @@ test('tenant isolation, atomic claims, idempotency, rollback, lease recovery and
         tenantId:tenantA,provider:'test-provider',model:'test-model',
         idempotencyKey:'budget-reserve-'+suffix,tokensIn:10,tokensOut:10,costMicros:500
       }),/BUDGET_RESERVATION_NOT_FOUND_OR_ALREADY_SETTLED/);
+      const {budgetSnapshot}=await import('../agents/agentHr.ts');
+      const telemetry=await budgetSnapshot(ownerA);
+      assert.equal(telemetry.spentCostMicros,500);
+      assert.equal(telemetry.usedTokens,20);
+      assert.equal(telemetry.remainingSpendMicros,500);
+      assert.equal(telemetry.remainingTokens,80);
 
       const post=await queueSocialPost(pool,{
         tenantId:tenantA,platform:'youtube',idempotencyKey:'social-'+suffix,
