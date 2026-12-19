@@ -661,6 +661,12 @@ unifiedChatRoutes.post('/unified-chat', rateLimitAi, async (req: AuthedRequest, 
     return;
   }
 
+  const imageValidation = validateChatImages(messages.slice(-16));
+  if (imageValidation) {
+    res.status(imageValidation.status).json({ error: imageValidation.message });
+    return;
+  }
+
   const allowedSet = new Set<string>(['auto', ...PROVIDER_PRIORITY]);
   const requestedProvider: ProviderSelectId =
     rawProvider && allowedSet.has(rawProvider) ? (rawProvider as ProviderSelectId) : 'auto';
