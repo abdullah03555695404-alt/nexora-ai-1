@@ -3,6 +3,8 @@ import type {PgPool} from '../agents/postgresQueue.ts';
 import {withTenant} from '../db/postgres/tenant.ts';
 import {socialStatusToQueueStatus} from '../agents/queueStatus.ts';
 import {validatePublishReceipt,validateScheduleTime} from './socialPublishing.ts';
+import {createAuditRecord,writeAuditRecord} from '../monitoring/auditLog.ts';
+function auditSocial(event:string,entityId:string,details:Record<string,unknown>){try{writeAuditRecord(createAuditRecord({event,actorType:'worker',entityType:'social_post',entityId,details}));}catch{}}
 
 export type SocialPlatform='youtube'|'tiktok'|'instagram'|'facebook'|'x';
 export interface PublishInput {id:string;platform:SocialPlatform;content:Record<string,unknown>;}
@@ -59,6 +61,7 @@ export async function queueSocialPost(pool:PgPool,input:{
     }
     return {id:inserted.rows[0].id,status:inserted.rows[0].status,created:true};
   });
+  if(result.created)auditSocial('social.post_queued',result.id,{platform:input.platform,status:result.status});
   return {
     ...result,
     confirmationUrl:result.created&&review.status==='passed'?`${base}/api/social/confirm/${input.tenantId}/${result.id}?token=${token}`:null
@@ -77,6 +80,7 @@ export async function confirmSocialPost(pool:PgPool,input:{
       [input.tenantId,input.postId,digest]
     );
     if(r.rowCount!==1)throw new Error('INVALID_OR_EXPIRED_CONFIRMATION');
+    auditSocial('social.post_approved',input.postId,{tenantScoped:true});
     return r.rows[0];
   });
 }
@@ -89,6 +93,7 @@ export async function scheduleApprovedSocialPost(pool:PgPool,input:{tenantId:str
    WHERE tenant_id=$2 AND id=$3 AND status='queued' AND policy_status='passed'
    RETURNING id,platform,status,scheduled_at`,[when,input.tenantId,input.postId]);
   if(r.rowCount!==1)throw new Error('POST_MUST_BE_POLICY_CLEARED_AND_APPROVED_BEFORE_SCHEDULING');
+  auditSocial('social.post_scheduled',input.postId,{scheduledAt:when});
   return r.rows[0];
  });
 }
@@ -113,6 +118,7 @@ export async function publishOneSocialPost(
   });
   if(!post)return {status:'idle' as const};
   const adapter=adapters[post.platform as SocialPlatform];
+  auditSocial('social.publish_attempt',post.id,{platform:post.platform,attempt:post.attempts});
   try{
     if(!adapter)throw new Error(`PLATFORM_CREDENTIALS_OR_ADAPTER_REQUIRED:${post.platform}`);
     const receipt=await adapter.publish({
@@ -127,6 +133,7 @@ export async function publishOneSocialPost(
       );
       if(r.rowCount!==1)throw new Error('SOCIAL_POST_STATE_CHANGED');
     });
+    auditSocial('social.publish_succeeded',post.id,{platform:post.platform});
     return {status:'published' as const,queueStatus:socialStatusToQueueStatus('published'),id:post.id,url:receipt.url};
   }catch(error){
     const message=(error instanceof Error?error.message:String(error)).slice(0,1000);
@@ -138,6 +145,7 @@ export async function publishOneSocialPost(
         [terminal?'failed':'approved',Math.max(retryDelay(post.attempts),Math.min(1800000,Math.max(0,retryAfter))),message,tenantId,post.id]
       );
     });
+    auditSocial('social.publish_failed',post.id,{platform:post.platform,attempt:post.attempts,terminal});
     return {status:terminal?'failed' as const:'retry_scheduled' as const,queueStatus:socialStatusToQueueStatus('failed',{attempts:post.attempts,maxAttempts:5}),id:post.id,error:message};
   }
 }

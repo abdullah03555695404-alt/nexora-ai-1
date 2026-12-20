@@ -2,6 +2,8 @@ import {randomBytes} from 'node:crypto';
 import {decryptOAuthToken,encryptOAuthToken,signOAuthState,verifyOAuthState} from './oauthSecurity.ts';
 import {getPostgresPool} from '../db/postgres/pool.ts';
 import {readFacebookOAuthConfig} from './facebookOAuthConfig.ts';
+import {createAuditRecord,writeAuditRecord} from '../monitoring/auditLog.ts';
+function auditOAuth(event:string,details:Record<string,unknown>){try{writeAuditRecord(createAuditRecord({event,actorType:'user',entityType:'oauth_connection',entityId:'facebook',details}));}catch{}}
 
 type StoredToken={ciphertext:string;iv:string;auth_tag:string;expires_at:Date|string};
 function credentials(){return readFacebookOAuthConfig(process.env);}
@@ -32,6 +34,7 @@ async function consumeState(state:string){
   [data.nonce,data.subject]
  );
  if(inserted.rows.length!==1)throw new Error('FACEBOOK_OAUTH_STATE_REPLAYED');
+ auditOAuth('oauth.state_verified',{provider:'facebook'});
  return data.subject;
 }
 async function graph(url:string){
@@ -73,6 +76,7 @@ export async function completeFacebookOAuth(code:string,state:string){
  const expiresAt=Date.now()+ttl*1000;
  await storeToken('user:'+userId,userId,null,'user',long.access_token,expiresAt);
  await storeToken('page:'+c.pageId,userId,c.pageId,'page',page.access_token,expiresAt);
+ auditOAuth('oauth.token_stored',{provider:'facebook',tokenKind:'user_and_page'});
  return {userId,connected:true,expiresAt};
 }
 export async function refreshFacebookPageToken(userId:string){
@@ -96,6 +100,7 @@ export async function refreshFacebookPageToken(userId:string){
  const expiresAt=Date.now()+ttl*1000;
  await storeToken('user:'+userId,userId,null,'user',refreshed.access_token,expiresAt);
  await storeToken('page:'+c.pageId,userId,c.pageId,'page',page.access_token,expiresAt);
+ auditOAuth('oauth.token_refreshed',{provider:'facebook',tokenKind:'user_and_page'});
  return {refreshed:true,expiresAt};
 }
 export async function getStoredFacebookPageToken():Promise<string|null>{
