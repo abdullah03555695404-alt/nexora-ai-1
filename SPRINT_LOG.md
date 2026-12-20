@@ -15,7 +15,8 @@
 - `server/tests/mediaContracts.test.ts` — resolution, duration, aspect ratio, thumbnail and caption validation.
 - `server/tests/playStoreMetadata.test.ts` — version code/name, changelog and policy-safe metadata.
 - `server/tests/socialWorkflow.e2e.test.ts` — mock task → agent → encrypted OAuth-token verification → approved social schedule → status update.
-- `server/tests/rateLimit.test.ts` — scoped sliding-window rate limits and retry-after calculations.
+- `server/tests/rateLimit.test.ts` — scoped sliding-window fallback and retry-after calculations.
+- `server/tests/postgres-distributed-rate-limit.test.ts` — two independent middleware instances share one PostgreSQL quota under 40 concurrent requests.
 - `server/tests/auditLog.test.ts` — recursive secret/PII redaction and structured audit records.
 - `server/tests/agentControl.test.ts` — pause/resume/stop state and shutdown-safe waiters.
 
@@ -34,7 +35,7 @@
 - `server/media/mediaContracts.ts` — media metadata validation.
 - `server/media/mediaConnectors.ts` — metadata contract enforced before storage.
 - `server/release/playStoreMetadata.ts` — offline Play Store release metadata validation.
-- `server/middleware/rateLimit.ts` — per-scope in-process sliding-window guard and HTTP 429 middleware.
+- `server/middleware/rateLimit.ts` — per-scope sliding-window fallback plus shared PostgreSQL fixed-window counters and HTTP 429 middleware.
 - `server/routes/socialRoutes.ts` — rate limiting for social post creation and scheduling.
 - `server/routes/autonomousRoutes.ts` — rate limiting for task submissions.
 - `server/monitoring/auditLog.ts` — structured audit records with token/password/PII redaction.
@@ -95,16 +96,16 @@ Names only; no values are stored in this repository:
 ## Known boundaries and risks
 - The task queue is PostgreSQL-backed; a separately hosted persistent worker is still required for continuous execution. Vercel request functions are not that worker.
 - The pause/resume control is process-local. Durable task checkpoints and lease recovery protect interrupted work; pause state itself is not shared across worker replicas.
-- Auth brute-force limits and AI minute/daily quota use atomic PostgreSQL counters in PostgreSQL mode. The generic social/task submission limiter remains process-local and is not globally distributed across serverless replicas.
+- Auth brute-force limits, AI minute/daily quotas, social post limits and autonomous task submission limits use atomic PostgreSQL counters in PostgreSQL mode. Process-local guards remain only for SQLite compatibility.
 - Readiness now verifies live PostgreSQL worker leases (running state, unexpired lease and recent heartbeat). Provider adapter names remain configuration evidence only, not successful live provider connectivity.
 - Social mock adapters and the E2E workflow do not publish externally. Actual platform OAuth credentials, permissions and provider verification remain manual.
 - Media metadata is validated from provider-supplied metadata. No media upload or Play Store release was performed.
 - No claim of 24/7 autonomous operation is made.
 
 ## Latest verification
-- Commit `2ce3ced8eec9bcdf2b05a518ea67e8d14238f45c`: NEXORA Repair CI run `50623025246` PASS, including migrations, tests, build and full registered migration rollback.
-- NEXORA Branch Verification run `50623025149` PASS, including tests, type check and build.
-- Auth distributed rate-limit middleware test (40 concurrent attempts) and live worker-heartbeat readiness tests PASS.
+- Commit `bf262d1b8c91a22580f8833b7ce6c60ec2553f14`: NEXORA Repair CI run `50623405053` PASS, including migrations 001–014, tests, build and full registered migration rollback.
+- NEXORA Branch Verification run `50623404981` PASS, including migrations, tests, type check and build.
+- Auth distributed rate-limit middleware test (40 concurrent attempts), shared API rate-limit test (40 concurrent requests across two middleware instances) and live worker-heartbeat readiness tests PASS.
 
 ## Recommended next milestone
 Configure an owner-approved Google OAuth client and one persistent worker host in a disposable staging environment. Verify Google ID-token sign-in, worker heartbeat/restart/lease recovery and one mock social workflow. Do not enable paid provider services or real publishing without explicit approval.
