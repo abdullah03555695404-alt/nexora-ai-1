@@ -6,6 +6,22 @@ export interface PgResult<T=Record<string,unknown>> {rows:T[];rowCount:number|nu
 export interface PgClient {query<T=Record<string,unknown>>(sql:string,params?:unknown[]):Promise<PgResult<T>>;release():void;}
 export interface PgPool {connect():Promise<PgClient>;query<T=Record<string,unknown>>(sql:string,params?:unknown[]):Promise<PgResult<T>>;}
 export interface QueueTask {state?:QueueStatus;id:string;owner_id:string;department:string;kind:string;title:string;prompt:string;priority:number;attempt:number;max_attempts:number;checkpoint:Record<string,unknown>;}
+function validateEnqueueInput(input:{
+  tenantId:string;ownerId:string;department:string;kind:string;title:string;prompt:string;
+  priority?:number;maxAttempts?:number;idempotencyKey:string
+}):void{
+  const validText=(value:unknown,max:number)=>typeof value==='string'&&value.trim().length>0&&value.length<=max;
+  if(!validText(input.ownerId,256)||
+     !/^[a-z][a-z0-9_-]{1,63}$/i.test(input.department)||
+     !/^[a-z][a-z0-9_-]{0,63}$/i.test(input.kind)||
+     !validText(input.title,240)||
+     !validText(input.prompt,50_000)||
+     !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(input.idempotencyKey)||
+     (input.priority!==undefined&&(!Number.isSafeInteger(input.priority)||input.priority<0||input.priority>100))||
+     (input.maxAttempts!==undefined&&(!Number.isSafeInteger(input.maxAttempts)||input.maxAttempts<1||input.maxAttempts>8))){
+    throw new Error('TASK_INPUT_INVALID');
+  }
+}
 function validateWorkerLease(workerId:string,leaseSeconds:number):number{
   if(typeof workerId!=='string'||!workerId.trim()||workerId.length>128||
      !Number.isSafeInteger(leaseSeconds)||leaseSeconds<1)
@@ -16,17 +32,21 @@ export async function enqueue(pool:PgPool,input:{
   tenantId:string;ownerId:string;department:string;kind:string;title:string;prompt:string;
   priority?:number;maxAttempts?:number;idempotencyKey:string
 }){
+  validateEnqueueInput(input);
   return withTenant(pool,{tenantId:input.tenantId},async client=>{
+    const priority=input.priority??0;
+    const maxAttempts=input.maxAttempts??3;
     const q=await client.query<{id:string;state:string}>(
       `INSERT INTO tasks(tenant_id,owner_id,department,kind,title,prompt,priority,max_attempts,idempotency_key)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
        ON CONFLICT(tenant_id,idempotency_key) DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key
        RETURNING id,state`,
-      [input.tenantId,input.ownerId,input.department,input.kind,input.title,input.prompt,
-       Math.max(0,Math.min(100,input.priority||0)),Math.max(1,Math.min(8,input.maxAttempts||3)),input.idempotencyKey]
+      [input.tenantId,input.ownerId.trim(),input.department,input.kind,input.title.trim(),input.prompt,
+       priority,maxAttempts,input.idempotencyKey]
     );
     if(!q.rows[0])throw new Error('TASK_ENQUEUE_FAILED');
-    await client.query("INSERT INTO audit_logs(tenant_id,actor,event,entity_type,entity_id,details) VALUES($1,$2,'task.queued','task',$3,$4::jsonb)",[input.tenantId,input.ownerId,q.rows[0].id,JSON.stringify({department:input.department,kind:input.kind})]);
+    await client.query("INSERT INTO audit_logs(tenant_id,actor,event,entity_type,entity_id,details) VALUES($1,$2,'task.queued','task',$3,$4::jsonb)",
+      [input.tenantId,input.ownerId.trim(),q.rows[0].id,JSON.stringify({department:input.department,kind:input.kind})]);
     return {...q.rows[0],state:normalizeQueueStatus(q.rows[0].state)};
   });
 }
