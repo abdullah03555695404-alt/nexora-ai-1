@@ -219,6 +219,7 @@ test('PostgreSQL 15+ migrations and tenant-scoped durable queue integration',
         await client.query('DELETE FROM dead_letter_queue WHERE tenant_id=$1 AND task_id=ANY($2::uuid[])',[tenantId,taskIds]);
         await client.query('DELETE FROM tasks WHERE tenant_id=$1 AND id=ANY($2::uuid[])',[tenantId,taskIds]);
       }
+      await client.query('DELETE FROM audit_logs WHERE tenant_id=$1',[tenantId]);
     });
     const control=await pool.connect();
     try{
