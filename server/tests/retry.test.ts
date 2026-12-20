@@ -85,7 +85,9 @@ test('retryTransient rejects invalid retry configuration instead of silently cla
 
   for (const options of invalidOptions) {
     await assert.rejects(
-      () => retryTransient(async () => 'ok', options),
+      () => retryTransient(async () => {
+        throw new Error('operation failure');
+      }, { ...options, shouldRetry: () => true }),
       /RETRY_OPTIONS_INVALID/,
     );
   }
