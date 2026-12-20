@@ -52,17 +52,17 @@
 
 | Area | Automated coverage | Current status |
 |---|---|---|
-| Queue / retry / DLQ | Unit + fake PostgreSQL contract tests | CI verification pending |
-| Company orchestrator | Planner and idempotency contract tests | CI verification pending |
-| OAuth | AES-GCM token/state tests + env config tests | CI verification pending |
-| Social | Receipt/schedule tests + multi-platform mock adapter tests | CI verification pending |
-| Agent lifecycle | Lifecycle and pause/resume unit tests | CI verification pending |
-| Health/readiness | Snapshot unit tests; route is wired | CI verification pending |
-| Media | Metadata contract unit tests | CI verification pending |
-| Play Store | Offline metadata validation tests | CI verification pending |
-| Security | Rate-limit and audit redaction tests | CI verification pending |
-| E2E | Mock queue/OAuth/social scheduling workflow | CI verification pending |
-| PostgreSQL migrations | Existing CI migration and rollback steps | CI verification pending |
+| Queue / retry / DLQ | Unit + fake PostgreSQL contract tests | CI PASS — latest Repair CI and Branch Verification |
+| Company orchestrator | Planner and idempotency contract tests | CI PASS — latest Repair CI and Branch Verification |
+| OAuth | AES-GCM token/state tests + env config tests | CI PASS — latest Repair CI and Branch Verification |
+| Social | Receipt/schedule tests + multi-platform mock adapter tests | CI PASS — latest Repair CI and Branch Verification |
+| Agent lifecycle | Lifecycle and pause/resume unit tests | CI PASS — latest Repair CI and Branch Verification |
+| Health/readiness | Snapshot unit tests; route is wired | CI PASS — latest Repair CI and Branch Verification |
+| Media | Metadata contract unit tests | CI PASS — latest Repair CI and Branch Verification |
+| Play Store | Offline metadata validation tests | CI PASS — latest Repair CI and Branch Verification |
+| Security | Rate-limit and audit redaction tests | CI PASS — latest Repair CI and Branch Verification |
+| E2E | Mock queue/OAuth/social scheduling workflow | CI PASS — latest Repair CI and Branch Verification |
+| PostgreSQL migrations | Existing CI migration and rollback steps | CI PASS — latest Repair CI and Branch Verification |
 
 ## Commands to run
 
@@ -95,11 +95,16 @@ Names only; no values are stored in this repository:
 ## Known boundaries and risks
 - The task queue is PostgreSQL-backed; a separately hosted persistent worker is still required for continuous execution. Vercel request functions are not that worker.
 - The pause/resume control is process-local. Durable task checkpoints and lease recovery protect interrupted work; pause state itself is not shared across worker replicas.
-- The rate limiter is process-local and is not a globally distributed quota across serverless replicas.
-- Readiness reports configured provider adapters, not successful live provider connectivity. The worker field reports its enabled configuration, not a proven live heartbeat.
+- Auth brute-force limits and AI minute/daily quota use atomic PostgreSQL counters in PostgreSQL mode. The generic social/task submission limiter remains process-local and is not globally distributed across serverless replicas.
+- Readiness now verifies live PostgreSQL worker leases (running state, unexpired lease and recent heartbeat). Provider adapter names remain configuration evidence only, not successful live provider connectivity.
 - Social mock adapters and the E2E workflow do not publish externally. Actual platform OAuth credentials, permissions and provider verification remain manual.
 - Media metadata is validated from provider-supplied metadata. No media upload or Play Store release was performed.
 - No claim of 24/7 autonomous operation is made.
 
+## Latest verification
+- Commit `2ce3ced8eec9bcdf2b05a518ea67e8d14238f45c`: NEXORA Repair CI run `50623025246` PASS, including migrations, tests, build and full registered migration rollback.
+- NEXORA Branch Verification run `50623025149` PASS, including tests, type check and build.
+- Auth distributed rate-limit middleware test (40 concurrent attempts) and live worker-heartbeat readiness tests PASS.
+
 ## Recommended next milestone
-Run the commands above and obtain a green PostgreSQL CI run on this branch. Then configure one approved OAuth provider and one persistent worker host in a preview/staging environment, and verify the full workflow with mock publishing before enabling any real platform adapter.
+Configure an owner-approved Google OAuth client and one persistent worker host in a disposable staging environment. Verify Google ID-token sign-in, worker heartbeat/restart/lease recovery and one mock social workflow. Do not enable paid provider services or real publishing without explicit approval.
