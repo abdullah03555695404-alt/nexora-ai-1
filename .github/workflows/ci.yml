@@ -71,8 +71,26 @@ jobs:
         run: |
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE nexora_rollback_temp OWNER nexora_app;"
           DATABASE_URL=postgresql://nexora_app:nexora_app_test@localhost:5432/nexora_rollback_temp TEST_DATABASE_URL=postgresql://nexora_app:nexora_app_test@localhost:5432/nexora_rollback_temp PG_SSL=false TEST_PG_SSL=false npx tsx server/db/postgres/migrate.ts
-          psql -h localhost -U postgres -d nexora_rollback_temp -v ON_ERROR_STOP=1 -f migrations/001_multi_tenant_rls.down.sql
-          result=$(psql -h localhost -U postgres -d nexora_rollback_temp -Atc "SELECT (to_regclass('public.tenants') IS NULL AND to_regclass('public.publications') IS NULL AND to_regclass('public.facebook_oauth_tokens') IS NULL AND to_regclass('public.facebook_oauth_states') IS NULL AND to_regclass('public.ops_alert_throttle') IS NULL AND to_regclass('public.company_agent_runs') IS NULL AND to_regclass('public.company_runs') IS NULL AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='tasks' AND column_name='tenant_id'))::int")
+          # Roll back every registered migration in reverse dependency order.
+          for migration in 013_tenant_control_plane_worker_access 012_distributed_ai_quota 011_distributed_auth_rate_limit 010_tenant_control_plane 008_distributed_alert_throttle 007_canonical_agent_run_states 006_canonical_queue_running 005_facebook_oauth_storage 001_multi_tenant_rls 009_auth_schema; do
+            psql -h localhost -U postgres -d nexora_rollback_temp -v ON_ERROR_STOP=1 -f "migrations/${migration}.down.sql"
+          done
+          result=$(psql -h localhost -U postgres -d nexora_rollback_temp -Atc "SELECT (
+            to_regclass('public.tenants') IS NULL AND
+            to_regclass('public.tenant_memberships') IS NULL AND
+            to_regclass('public.users') IS NULL AND
+            to_regclass('public.sessions') IS NULL AND
+            to_regclass('public.admin_config') IS NULL AND
+            to_regclass('public.publications') IS NULL AND
+            to_regclass('public.facebook_oauth_tokens') IS NULL AND
+            to_regclass('public.facebook_oauth_states') IS NULL AND
+            to_regclass('public.ops_alert_throttle') IS NULL AND
+            to_regclass('public.auth_rate_limits') IS NULL AND
+            to_regclass('public.ai_quota_counters') IS NULL AND
+            to_regclass('public.company_agent_runs') IS NULL AND
+            to_regclass('public.company_runs') IS NULL AND
+            NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='tasks' AND column_name='tenant_id')
+          )::int")
           test "$result" = "1"
       - name: Upload generated package lock
         if: always()
