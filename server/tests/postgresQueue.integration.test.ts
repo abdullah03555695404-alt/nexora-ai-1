@@ -110,7 +110,7 @@ test('expired leases are recovered and exhausted attempts enter the dead-letter 
     {id:'retry-1',attempt:1,max_attempts:3,last_error:null,state:'retry_wait'},
     {id:'dead-1',attempt:3,max_attempts:3,last_error:'last attempt failed',state:'dead_letter'}
   ];
-  const pool=new FakePool(sql=>sql.includes('WITH expired AS')?{rows:expired,rowCount:2}:{rows:[],rowCount:1});
+  const pool=new FakePool(sql=>sql.includes('SELECT DISTINCT tenant_id')?{rows:[{tenant_id:TENANT}],rowCount:1}:sql.includes('WITH expired AS')?{rows:expired,rowCount:2}:{rows:[],rowCount:1});
   const result=await recoverExpiredLeases(pool,25);
   assert.deepEqual(result,{recovered:2,deadLettered:1});
   assert.ok(pool.client.calls.some(x=>x.sql.includes('FOR UPDATE SKIP LOCKED')));
