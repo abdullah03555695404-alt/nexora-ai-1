@@ -34,3 +34,22 @@ test('budget settlement rolls back reservation when ledger insert conflicts',asy
   assert.equal(pool.client.calls.some(call=>call.sql==='COMMIT'),false);
   assert.equal(pool.client.released,true);
 });
+
+test('budget settlement rejects a task id that differs from its reservation',async()=>{
+  const pool=new FakePool(sql=>sql.includes('UPDATE budget_reservations')
+    ?{rows:[{id:'reservation-1',task_id:'task-1'}],rowCount:1}
+    :{rows:[{id:'ledger-1'}],rowCount:1});
+  await assert.rejects(()=>settleTenantBudget(pool,{...input,taskId:'task-2'}),/BUDGET_RESERVATION_TASK_MISMATCH/);
+  assert.ok(pool.client.calls.some(call=>call.sql==='ROLLBACK'));
+  assert.equal(pool.client.calls.some(call=>call.sql.includes('INSERT INTO spend_ledger')),false);
+});
+
+test('budget settlement uses the reservation task id when caller omits it',async()=>{
+  const pool=new FakePool(sql=>sql.includes('UPDATE budget_reservations')
+    ?{rows:[{id:'reservation-1',task_id:'task-1'}],rowCount:1}
+    :sql.includes('INSERT INTO spend_ledger')?{rows:[{id:'ledger-1'}],rowCount:1}:{rows:[],rowCount:1});
+  await settleTenantBudget(pool,{...input,taskId:undefined});
+  const ledger=pool.client.calls.find(call=>call.sql.includes('INSERT INTO spend_ledger'));
+  assert.equal(ledger?.params[3],'task-1');
+  assert.equal(pool.client.calls.at(-1)?.sql,'COMMIT');
+});
