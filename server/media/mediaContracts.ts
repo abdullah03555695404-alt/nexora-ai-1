@@ -5,7 +5,7 @@ export function validateMediaMetadata(kind:MediaKind,input:Record<string,unknown
   if(!input||typeof input!=='object'||Array.isArray(input))throw new Error('MEDIA_METADATA_INVALID');
   const result:MediaMetadataContract={};
   const hasWidth=input.width!==undefined,hasHeight=input.height!==undefined;
-  if(hasWidth!==hasHeight)throw new Error('MEDIA_METADATA_RESOLUTION_INVALID');
+  if(hasWidth!==hasHeight||((kind==='image'||kind==='video')&&!hasWidth))throw new Error('MEDIA_METADATA_RESOLUTION_INVALID');
   if(hasWidth&&hasHeight){
     const width=input.width,height=input.height;
     if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||(width as number)<64||(height as number)<64||(width as number)>16384||(height as number)>16384)throw new Error('MEDIA_METADATA_RESOLUTION_INVALID');
