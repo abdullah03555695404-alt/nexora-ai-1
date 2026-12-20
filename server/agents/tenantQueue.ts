@@ -279,6 +279,10 @@ export async function recoverTenantLeases(pool:PgPool,tenantId:string,limit=100)
           [tenantId,task.id,task.attempt]
         );
       }
+      await client.query(
+        "INSERT INTO audit_logs(tenant_id,actor,event,entity_type,entity_id,details) VALUES($1,'system:queue-reaper',$2,'task',$3,$4::jsonb)",
+        [tenantId,task.state==='dead_letter'?'task.lease_expired_dead_letter':'task.lease_expired_retry',task.id,JSON.stringify({attempt:task.attempt,maxAttempts:task.max_attempts})]
+      );
     }
     return {recovered:result.rows.length,deadLettered:result.rows.filter(x=>x.state==='dead_letter').length};
   });
