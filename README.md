@@ -21,7 +21,7 @@ Multilingual full-stack AI workspace supporting **English**, **Urdu (RTL + Noto 
 | `server/routes/mediaStudioRoutes.ts` | Studio capabilities, Gemini prompt enhancer, AI image generation/editing, background removal, async AI video jobs & polling, per-user SQLite `media_generations` history |
 | `server/routes/builderRoutes.ts` | AI multi-file React/HTML/CSS App Builder generation, local React runtime bundle (`/api/builder/vendor/react-runtime.js`), + SQLite saved app projects (`/api/builder/*`) |
 | `server/routes/websiteRoutes.ts` | AI website generator + SQLite saved website projects (`/api/website/*`) |
-| `server/routes/workspaceRoutes.ts` | `/api/platform/status`, `/api/providers/:id/test`, `/api/workspace/threads`, `/api/workspace/items`, `/api/admin/overview`, `/api/admin/source-files`, `/api/admin/export-zip` |
+| `server/routes/workspaceRoutes.ts` | SQLite-backed `/api/workspace/threads`, `/api/workspace/items`, settings, admin diagnostics and ZIP export; local/compatibility persistence only (not durable on Vercel serverless) |
 | `server/utils/documentParser.ts` | Zero-dependency JSZip DOCX & XLSX text/table parser |
 | `Dockerfile` & `DEPLOYMENT.md` | Production container & database/public launch deployment instructions |
 | `src/App.tsx` | Unified Gemini-style single-chat shell (`h-[100dvh]`), compact 52px header (`History Drawer` + `NEXORA AI` + language/theme/new chat), slide-over history & account sync |
@@ -94,6 +94,6 @@ For durable multi-tenant tasks, distributed rate limits/quotas, Facebook OAuth t
 | `POST /api/voice/converse`, `/tts`, `/transcribe` | Rate-limited | Conversational voice turn, neural TTS WAV synthesis, audio transcription |
 | `POST /api/ai/module`, `/api/ai/vision`, `/api/documents/parse` | Rate-limited | Research, coding, document parser, writing, quiz, business, Vision OCR |
 | `GET/POST/DELETE /api/studio/*` | Optional / Bearer | Studio capabilities, media gate, prompt enhancer, image/video generation & polling, per-user AI media history |
-| `GET/POST/DELETE /api/builder/*` & `/api/website/*` | Bearer (`requireAuth`) | AI code generation and cloud-synced App & Website projects |
-| `GET/POST/DELETE /api/workspace/*` | Bearer (`requireAuth`) | Cloud-synced chat threads, notes, tasks, and files |
+| `GET/POST/DELETE /api/builder/*` & `/api/website/*` | Bearer (`requireAuth`) | AI code generation and SQLite-backed saved projects; durable cloud persistence is not yet implemented for Vercel |
+| `GET/POST/DELETE /api/workspace/*` | Bearer (`requireAuth`) | User-scoped SQLite workspace data; local compatibility only, not durable cloud sync on Vercel |
 | `GET /api/admin/overview`, `/source-files`, `/export-zip` | Admin (`requireAdmin`) | Telemetry overview, source manifest, and clean `NEXORA_AI_FINAL_UPGRADED.zip` download |
