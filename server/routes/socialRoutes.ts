@@ -5,13 +5,20 @@ import {getPostgresPool} from '../db/postgres/pool.ts';
 import {resolveTenantIdForOwner} from '../db/postgres/tenantIdentity.ts';
 import {validateTenantId} from '../db/postgres/tenant.ts';
 import {confirmSocialPost,queueSocialPost,scheduleApprovedSocialPost,type SocialPlatform} from '../social/socialPosting.ts';
+import {createRateLimitGuard,createRateLimitMiddleware} from '../middleware/rateLimit.ts';
 
 export const socialRoutes=Router();
+const socialPostRateLimit=createRateLimitMiddleware(createRateLimitGuard({limit:12,windowMs:60_000}),req=>{
+ const user=(req as AuthedRequest).auth?.user?.id||req.ip||'anonymous';
+ const agent=(req.get('x-nexora-agent-id')||'interactive').slice(0,80);
+ const platform=typeof req.body?.platform==='string'?req.body.platform:'unknown';
+ return user+':'+agent+':'+platform;
+});
 const platforms=new Set<SocialPlatform>(['youtube','tiktok','instagram','facebook','x']);
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function htmlEscape(value:string){return value.replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]!));}
 
-socialRoutes.post('/social/posts',requireAuth,async(req:AuthedRequest,res:Response)=>{
+socialRoutes.post('/social/posts',requireAuth,socialPostRateLimit,async(req:AuthedRequest,res:Response)=>{
   try{
     const body=req.body||{};
     if(!platforms.has(body.platform)||typeof body.idempotencyKey!=='string'||
@@ -57,7 +64,7 @@ socialRoutes.post('/social/confirm/:tenantId/:postId',async(req,res)=>{
   }catch(error){res.status(400).json({error:error instanceof Error?error.message:'Confirmation failed'});}
 });
 
-socialRoutes.post('/social/posts/:postId/schedule',requireAuth,async(req:AuthedRequest,res:Response)=>{
+socialRoutes.post('/social/posts/:postId/schedule',requireAuth,socialPostRateLimit,async(req:AuthedRequest,res:Response)=>{
  try{
   if(!UUID.test(req.params.postId)||typeof req.body?.scheduledAt!=='string'){
    res.status(400).json({error:'postId and scheduledAt are required.'});return;

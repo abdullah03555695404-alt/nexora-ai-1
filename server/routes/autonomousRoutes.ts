@@ -7,11 +7,17 @@ import {withTenant} from '../db/postgres/tenant.ts';
 import {orchestrateCompanyGoal} from '../agents/companyOrchestrator.ts';
 import {normalizeQueueStatus} from '../agents/queueStatus.ts';
 import {mapTaskApiError,parseTaskSubmission} from '../agents/taskApiContract.ts';
+import {createRateLimitGuard,createRateLimitMiddleware} from '../middleware/rateLimit.ts';
 
 export const autonomousRoutes=Router();
 autonomousRoutes.use(requireAuth);
+const taskSubmissionRateLimit=createRateLimitMiddleware(createRateLimitGuard({limit:8,windowMs:60_000}),req=>{
+ const user=(req as AuthedRequest).auth?.user?.id||req.ip||'anonymous';
+ const agent=(req.get('x-nexora-agent-id')||'interactive').slice(0,80);
+ return user+':'+agent+':task-submit';
+});
 
-autonomousRoutes.post('/autonomous/breakdown',async(req:AuthedRequest,res:Response)=>{
+autonomousRoutes.post('/autonomous/breakdown',taskSubmissionRateLimit,async(req:AuthedRequest,res:Response)=>{
   try{
     const submission=parseTaskSubmission({...((req.body&&typeof req.body==='object')?req.body:{}),idempotencyKey:(req.body as Record<string,unknown>|undefined)?.idempotencyKey??req.get('Idempotency-Key')});
     const pool=await getPostgresPool();
