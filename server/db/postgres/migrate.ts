@@ -20,7 +20,8 @@ const migrations=[
   {version:'010_tenant_control_plane',name:'tenant_control_plane',file:path.resolve(here,'../../../migrations/010_tenant_control_plane.sql')},
   {version:'011_distributed_auth_rate_limit',name:'distributed_auth_rate_limit',file:path.resolve(here,'../../../migrations/011_distributed_auth_rate_limit.sql')},
   {version:'012_distributed_ai_quota',name:'distributed_ai_quota',file:path.resolve(here,'../../../migrations/012_distributed_ai_quota.sql')},
-  {version:'013_tenant_control_plane_worker_access',name:'tenant_control_plane_worker_access',file:path.resolve(here,'../../../migrations/013_tenant_control_plane_worker_access.sql')}
+  {version:'013_tenant_control_plane_worker_access',name:'tenant_control_plane_worker_access',file:path.resolve(here,'../../../migrations/013_tenant_control_plane_worker_access.sql')},
+  {version:'014_distributed_api_rate_limits',name:'distributed_api_rate_limits',file:path.resolve(here,'../../../migrations/014_distributed_api_rate_limits.sql')}
 ] as const;
 
 export function stripOuterTransaction(sql:string):string {
