@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {claimTenantTask,completeTenantTask,failTenantTask} from '../agents/tenantQueue.ts';
+import type {PgPool,PgClient,PgResult,QueueTask} from '../agents/postgresQueue.ts';
+
+type Call={sql:string;params:unknown[]};
+class FakeClient implements PgClient {
+  calls:Call[]=[];
+  released=false;
+  constructor(private responder:(sql:string,params:unknown[])=>PgResult=()=>({rows:[],rowCount:1})){}
+  async query<T=Record<string,unknown>>(sql:string,params:unknown[]=[]):Promise<PgResult<T>>{
+    this.calls.push({sql,params});return this.responder(sql,params) as PgResult<T>;
+  }
+  release(){this.released=true;}
+}
+class FakePool implements PgPool {
+  client:FakeClient;
+  constructor(responder:(sql:string,params:unknown[])=>PgResult=()=>({rows:[],rowCount:1})){this.client=new FakeClient(responder);}
+  async connect(){return this.client;}
+  async query<T=Record<string,unknown>>():Promise<PgResult<T>>{return {rows:[],rowCount:1} as PgResult<T>;}
+}
+const tenantId='11111111-1111-4111-8111-111111111111';
+const task:QueueTask={id:'task-1',owner_id:'user-1',department:'research',kind:'research',title:'Research',prompt:'prompt',priority:1,attempt:1,max_attempts:3,checkpoint:{}};
+
+test('tenant task claim writes a tenant-scoped audit event',async()=>{
+  const pool=new FakePool(sql=>{
+    if(sql.includes('SELECT max_concurrency'))return {rows:[{max_concurrency:2}],rowCount:1};
+    if(sql.includes('SELECT count(*)'))return {rows:[{count:'0'}],rowCount:1};
+    if(sql.includes('SELECT id,owner_id'))return {rows:[task],rowCount:1};
+    return {rows:[],rowCount:1};
+  });
+  const claimed=await claimTenantTask(pool,tenantId,'worker-1',60);
+  assert.equal(claimed?.id,'task-1');
+  const audit=pool.client.calls.find(x=>x.sql.includes('INSERT INTO audit_logs'));
+  assert.equal(audit?.params[0],tenantId);
+  assert.equal(audit?.params[2],'task.claimed');
+});
+
+test('tenant task completion records succeeded transition in the audit table',async()=>{
+  const pool=new FakePool();
+  await completeTenantTask(pool,tenantId,'task-1','worker-1',{ok:true});
+  const audit=pool.client.calls.find(x=>x.sql.includes('INSERT INTO audit_logs'));
+  assert.equal(audit?.params[0],tenantId);
+  assert.equal(audit?.params[2],'task.succeeded');
+});
+
+test('tenant task failure redacts credentials and records retry or dead-letter transition',async()=>{
+  const pool=new FakePool();
+  await failTenantTask(pool,tenantId,task,'worker-1','provider failed token=private-value');
+  const update=pool.client.calls.find(x=>x.sql.includes('UPDATE tasks SET state=$1'));
+  assert.equal(update?.params[2],'provider failed [REDACTED]');
+  const agentUpdate=pool.client.calls.find(x=>x.sql.includes('UPDATE company_agent_runs SET status=CASE'));
+  assert.equal(agentUpdate?.params[2],'provider failed [REDACTED]');
+  const audit=pool.client.calls.find(x=>x.sql.includes('INSERT INTO audit_logs'));
+  assert.equal(audit?.params[0],tenantId);
+  assert.equal(audit?.params[2],'task.retry_scheduled');
+});
