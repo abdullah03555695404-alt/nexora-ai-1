@@ -162,6 +162,7 @@ export async function rateLimitAuth(req: Request, res: Response, next: NextFunct
         [actorKeyHash]
       );
       if (result.rowCount !== 1) {
+        res.setHeader('Retry-After', '60');
         res.status(429).json({
           error: 'Too many authentication attempts. Please wait a minute and try again.',
         });
@@ -181,7 +182,8 @@ export async function rateLimitAuth(req: Request, res: Response, next: NextFunct
   pruneWindow(authBurstWindow, oneMinuteAgo);
   const recent = (authBurstWindow.get(actorKey) || []).filter((ts) => ts > oneMinuteAgo);
   if (recent.length >= 15) {
-    res.status(429).json({
+    res.setHeader('Retry-After', '60');
+        res.status(429).json({
       error: 'Too many authentication attempts. Please wait a minute and try again.',
     });
     return;
@@ -503,6 +505,7 @@ export async function rateLimitAi(req: AuthedRequest, res: Response, next: NextF
       );
       if (minute.rowCount !== 1) {
         await client.query('ROLLBACK');
+        res.setHeader('Retry-After', '60');
         res.status(429).json({ error: 'Too many requests in one minute. Please wait briefly and try again.', limits });
         return;
       }
@@ -526,6 +529,7 @@ export async function rateLimitAi(req: AuthedRequest, res: Response, next: NextF
       );
       if (daily.rowCount !== 1) {
         await client.query('ROLLBACK');
+        res.setHeader('Retry-After', '60');
         res.status(429).json({
           error: `Daily quota reached (${limits.perDay} requests/day for ${auth.role}).`,
           limits,
@@ -549,7 +553,8 @@ export async function rateLimitAi(req: AuthedRequest, res: Response, next: NextF
 
   const check = checkAndConsumeQuota(auth);
   if (!check.allowed) {
-    res.status(429).json({
+    res.setHeader('Retry-After', '60');
+        res.status(429).json({
       error: check.reason,
       limits: check.limits,
       ...(check.dailyUsed !== undefined ? { dailyUsed: check.dailyUsed } : {}),
