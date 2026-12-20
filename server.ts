@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
+import { randomUUID } from 'node:crypto';
 import { env } from './server/config/env.ts';
 import './server/db/sqlite.ts';
 import { attachAuth, verifyCsrfForCookieAuth } from './server/middleware/auth.ts';
@@ -28,6 +29,10 @@ import { companyDashboardRoutes } from './server/routes/companyDashboardRoutes.t
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Request-ID', randomUUID());
+    next();
+  });
   app.set('trust proxy', 1);
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -79,7 +84,20 @@ async function startServer() {
       return;
     }
     if (req.path.startsWith('/api')) {
-      res.status(err?.status || 400).json({ error: env.isProduction ? 'Request could not be processed.' : (err?.message || 'Malformed API request.') });
+      const requestId = String(res.getHeader('X-Request-ID') || 'unknown');
+      console.error(JSON.stringify({
+        level: 'error',
+        event: 'api_request_error',
+        requestId,
+        method: req.method,
+        path: req.path,
+        status: err?.status || 400,
+        errorType: err?.type || 'unknown',
+      }));
+      res.status(err?.status || 400).json({
+        error: env.isProduction ? 'Request could not be processed.' : (err?.message || 'Malformed API request.'),
+        requestId,
+      });
       return;
     }
     next(err);
