@@ -101,3 +101,27 @@ test('dead-lettering a prerequisite also dead-letters dependent company tasks',a
   assert.ok(pool.client.calls.some(x=>x.sql.includes('UPDATE company_agent_runs')&&x.params.includes('dependent-task')));
   assert.ok(pool.client.calls.some(x=>x.sql.includes('DEPENDENCY_FAILED')&&x.params.includes('dependent-task')));
 });
+
+
+test('tenant task retry uses the shared bounded exponential policy with jitter',async()=>{
+  const pool=new FakePool();
+  const originalRandom=Math.random;
+  Math.random=()=>0.5;
+  try{
+    await failTenantTask(pool,tenantId,task,'worker-1','temporary failure');
+  }finally{
+    Math.random=originalRandom;
+  }
+  const update=pool.client.calls.find(x=>x.sql.includes('UPDATE tasks SET state=$1'));
+  assert.equal(update?.params[0],'retry_wait');
+  assert.equal(update?.params[1],1500);
+});
+
+test('tenant task failure rejects invalid retry counters before database writes',async()=>{
+  const pool=new FakePool();
+  await assert.rejects(
+    ()=>failTenantTask(pool,tenantId,{...task,attempt:0},'worker-1','failure'),
+    /QUEUE_RETRY_INPUT_INVALID/
+  );
+  assert.equal(pool.client.calls.length,0);
+});
