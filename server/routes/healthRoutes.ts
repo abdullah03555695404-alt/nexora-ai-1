@@ -57,23 +57,39 @@ healthRoutes.get('/ready', async (_req, res) => {
     const pool=await getPostgresPool();
     const tenantIds=await listTenantIdsForWorker(pool);
     let queueDepth=0,runningTasks=0;
+    const activeWorkerIds=new Set<string>();
     for(const tenantId of tenantIds){
-      const result=await withTenant(pool,{tenantId},client=>
-        client.query<{queued:string|number;running:string|number}>(
-          `SELECT COUNT(*) FILTER (WHERE state IN ('queued','retry_wait'))::int AS queued,
-                  COUNT(*) FILTER (WHERE state='running')::int AS running
-           FROM tasks WHERE tenant_id=$1`,[tenantId]
+      const [queueResult,workerResult]=await Promise.all([
+        withTenant(pool,{tenantId},client=>
+          client.query<{queued:string|number;running:string|number}>(
+            `SELECT COUNT(*) FILTER (WHERE state IN ('queued','retry_wait'))::int AS queued,
+                    COUNT(*) FILTER (WHERE state='running')::int AS running
+             FROM tasks WHERE tenant_id=$1`,[tenantId]
+          )
+        ),
+        withTenant(pool,{tenantId},client=>
+          client.query<{worker_id:string}>(
+            `SELECT worker_id FROM worker_leases
+             WHERE tenant_id=$1 AND state='running'
+               AND lease_until>now()
+               AND heartbeat_at>now()-interval '2 minutes'`,[tenantId]
+          )
         )
-      );
-      queueDepth+=Number(result.rows[0]?.queued||0);
-      runningTasks+=Number(result.rows[0]?.running||0);
+      ]);
+      queueDepth+=Number(queueResult.rows[0]?.queued||0);
+      runningTasks+=Number(queueResult.rows[0]?.running||0);
+      for(const worker of workerResult.rows)activeWorkerIds.add(worker.worker_id);
     }
-    const snapshot=buildReadinessSnapshot({databaseReady:true,workerEnabled,queueDepth,runningTasks,adapters});
+    const activeWorkers=activeWorkerIds.size;
+    const snapshot=buildReadinessSnapshot({
+      databaseReady:true,workerEnabled,workerHeartbeatHealthy:activeWorkers>0,
+      activeWorkers,queueDepth,runningTasks,adapters
+    });
     res.status(snapshot.status==='ready'?200:503).json(snapshot);
   }catch(error){
     void notifyOpsAlert('readiness_check_failed',error instanceof Error?error.name:'unknown readiness error');
     const snapshot=buildReadinessSnapshot({
-      databaseReady:false,workerEnabled,queueDepth:0,runningTasks:0,adapters
+      databaseReady:false,workerEnabled,workerHeartbeatHealthy:false,activeWorkers:0,queueDepth:0,runningTasks:0,adapters
     });
     res.status(503).json(snapshot);
   }
