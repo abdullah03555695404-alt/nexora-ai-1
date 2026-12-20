@@ -43,6 +43,8 @@ function parsePlan(raw:string):PlannedSpecialistTask[]{
 
 export type CompanyGoalPlanner=(goal:string)=>Promise<{fullText:string;provider:string;model:string}>;
 const defaultCompanyGoalPlanner:CompanyGoalPlanner=async goal=>{
+  if(process.env.NEXORA_GEMINI_FREE_TIER_CONFIRMED!=='true')
+    throw new Error('GEMINI_FREE_TIER_NOT_CONFIRMED; orchestration provider execution is disabled to prevent unapproved charges.');
   const reply=await streamProviderReply({
     provider:'gemini',allowFailover:false,
     systemInstruction:[
