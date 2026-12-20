@@ -1,4 +1,5 @@
-import crypto from 'node:crypto';
+import {randomBytes} from 'node:crypto';
+import {decryptOAuthToken,encryptOAuthToken,signOAuthState,verifyOAuthState} from './oauthSecurity.ts';
 import {getPostgresPool} from '../db/postgres/pool.ts';
 
 type StoredToken={ciphertext:string;iv:string;auth_tag:string;expires_at:Date|string};
@@ -17,41 +18,32 @@ function credentials(){
 }
 function stateSecret(secret:string){return crypto.createHash('sha256').update('nexora-facebook-oauth-state:'+secret).digest();}
 export function encryptFacebookToken(token:string,key:Buffer){
- if(!token||token.length>8192)throw new Error('FACEBOOK_TOKEN_INVALID');
- const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',key,iv);
- const ciphertext=Buffer.concat([cipher.update(token,'utf8'),cipher.final()]);
- return {ciphertext:ciphertext.toString('base64'),iv:iv.toString('base64'),authTag:cipher.getAuthTag().toString('base64')};
+ return encryptOAuthToken(token,key);
 }
 export function decryptFacebookToken(row:{ciphertext:string;iv:string;authTag:string},key:Buffer){
- const decipher=crypto.createDecipheriv('aes-256-gcm',key,Buffer.from(row.iv,'base64'));
- decipher.setAuthTag(Buffer.from(row.authTag,'base64'));
- return Buffer.concat([decipher.update(Buffer.from(row.ciphertext,'base64')),decipher.final()]).toString('utf8');
+ return decryptOAuthToken(row,key);
 }
 export function createFacebookOAuthState(userId:string){
  if(!userId||userId.length>128)throw new Error('FACEBOOK_OAUTH_USER_INVALID');
- const c=credentials(),nonce=crypto.randomBytes(24).toString('base64url');
- const payload=Buffer.from(JSON.stringify({userId,nonce,iat:Date.now()})).toString('base64url');
- const signature=crypto.createHmac('sha256',stateSecret(c.appSecret)).update(payload).digest('base64url');
- return payload+'.'+signature;
+ const c=credentials(),nonce=randomBytes(24).toString('base64url');
+ return signOAuthState({subject:userId,nonce},c.appSecret);
 }
 async function consumeState(state:string){
- const c=credentials(),parts=state.split('.');
- if(parts.length!==2||state.length>2048)throw new Error('FACEBOOK_OAUTH_STATE_INVALID');
- const [payload,sig]=parts,expected=crypto.createHmac('sha256',stateSecret(c.appSecret)).update(payload).digest();
- const supplied=Buffer.from(sig,'base64url');
- if(supplied.length!==expected.length||!crypto.timingSafeEqual(supplied,expected))throw new Error('FACEBOOK_OAUTH_STATE_INVALID');
- let data:{userId:string;nonce:string;iat:number};
- try{data=JSON.parse(Buffer.from(payload,'base64url').toString());}catch{throw new Error('FACEBOOK_OAUTH_STATE_INVALID');}
- if(!data.userId||!data.nonce||!Number.isFinite(data.iat)||Date.now()-data.iat>10*60_000||data.iat>Date.now()+30_000)
-  throw new Error('FACEBOOK_OAUTH_STATE_EXPIRED');
+ const c=credentials();
+ let data;
+ try{data=verifyOAuthState(state,c.appSecret);}
+ catch(error){
+  const code=error instanceof Error?error.message:'OAUTH_STATE_INVALID';
+  throw new Error(code==='OAUTH_STATE_EXPIRED'?'FACEBOOK_OAUTH_STATE_EXPIRED':'FACEBOOK_OAUTH_STATE_INVALID');
+ }
  const pool=await getPostgresPool();
  await pool.query('DELETE FROM facebook_oauth_states WHERE expires_at < now()');
  const inserted=await pool.query<{nonce:string}>(
   'INSERT INTO facebook_oauth_states(nonce,user_id,expires_at) VALUES($1,$2,now()+interval \'10 minutes\') ON CONFLICT(nonce) DO NOTHING RETURNING nonce',
-  [data.nonce,data.userId]
+  [data.nonce,data.subject]
  );
  if(inserted.rows.length!==1)throw new Error('FACEBOOK_OAUTH_STATE_REPLAYED');
- return data.userId;
+ return data.subject;
 }
 async function graph(url:string){
  const response=await fetch(url,{signal:AbortSignal.timeout(15_000)});
@@ -105,7 +97,7 @@ export async function refreshFacebookPageToken(userId:string){
  url.searchParams.set('client_secret',c.appSecret);url.searchParams.set('fb_exchange_token',current);
  const refreshed=await graph(url.toString());
  if(typeof refreshed.access_token!=='string')throw new Error('FACEBOOK_TOKEN_REFRESH_FAILED');
- const pagesUrl=new URL('https://graph.facebook.com/v27.0/me/accounts');
+ const pagesUrl=new URL(`https://graph.facebook.com/${c.graphApiVersion}/me/accounts`);
  pagesUrl.searchParams.set('fields','id,access_token');pagesUrl.searchParams.set('access_token',refreshed.access_token);
  const pages=await graph(pagesUrl.toString());
  const rows=Array.isArray(pages.data)?pages.data as Array<Record<string,unknown>>:[];

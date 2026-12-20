@@ -1,5 +1,6 @@
 import type {PgPool,QueueTask} from '../agents/postgresQueue.ts';
 import {checkpoint,complete,extendLease,fail} from '../agents/postgresQueue.ts';
+import {runAgentLifecycle} from '../agents/agentLifecycle.ts';
 
 export interface TaskExecutionContext {
   workerId:string;
@@ -32,11 +33,14 @@ export async function processOneTask(pool:PgPool,handlers:TaskHandlers,options:Q
   heartbeatController.signal.addEventListener('abort',abort,{once:true});
   try{
     await checkpoint(pool,task.id,workerId,{phase:'started',startedAt:new Date().toISOString(),resume:task.checkpoint});
-    const result=await handler(task,{workerId,signal:combined.signal,checkpoint:async data=>checkpoint(pool,task.id,workerId,{...data,checkpointedAt:new Date().toISOString()})});
+    const lifecycle=await runAgentLifecycle({taskId:task.id,signal:combined.signal,
+      run:()=>handler(task,{workerId,signal:combined.signal,checkpoint:async data=>checkpoint(pool,task.id,workerId,{...data,checkpointedAt:new Date().toISOString()})}),
+      onStatus:status=>process.stdout.write(JSON.stringify({level:'info',event:'agent_lifecycle',taskId:task.id,status})+'\\n')});
     if(leaseError)throw leaseError;
-    if(combined.signal.aborted)throw new Error('WORKER_ABORTED');
+    if(lifecycle.status==='failed')throw new Error(lifecycle.error||'AGENT_EXECUTION_FAILED');
+    if(lifecycle.status!=='succeeded'||combined.signal.aborted)throw new Error('WORKER_ABORTED');
     await checkpoint(pool,task.id,workerId,{phase:'ready_to_complete',completedAt:new Date().toISOString()});
-    await complete(pool,task.id,workerId,result);
+    await complete(pool,task.id,workerId,lifecycle.output||{});
   }catch(error){
     const message=error instanceof Error?error.message:String(error);
     if(message==='LEASE_LOST'||leaseError?.message==='LEASE_LOST') return true;
@@ -102,11 +106,14 @@ export async function processOneFairTenantTask(
       phase:'started',startedAt:new Date().toISOString(),resume:task.checkpoint
     });
     let timeout:ReturnType<typeof setTimeout>|undefined;
-    const work=handler(task,{
-      workerId,tenantId,signal:controller.signal,
-      checkpoint:data=>checkpointTenantTask(pool,tenantId,task.id,workerId,{
-        ...data,checkpointedAt:new Date().toISOString()
-      })
+    const work=runAgentLifecycle({taskId:task.id,signal:controller.signal,
+      run:()=>handler(task,{
+        workerId,tenantId,signal:controller.signal,
+        checkpoint:data=>checkpointTenantTask(pool,tenantId,task.id,workerId,{
+          ...data,checkpointedAt:new Date().toISOString()
+        })
+      }),
+      onStatus:status=>process.stdout.write(JSON.stringify({level:'info',event:'agent_lifecycle',taskId:task.id,tenantId,status})+'\\n')
     });
     const timed= new Promise<never>((_,reject)=>{
       timeout=setTimeout(()=>{
@@ -115,10 +122,11 @@ export async function processOneFairTenantTask(
       },timeoutMs);
     });
     try{
-      const result=await Promise.race([work,timed]);
+      const lifecycle=await Promise.race([work,timed]);
       if(leaseError)throw leaseError;
-      if(signal.aborted)throw new Error('WORKER_ABORTED');
-      await completeTenantTask(pool,tenantId,task.id,workerId,result);
+      if(lifecycle.status==='failed')throw new Error(lifecycle.error||'AGENT_EXECUTION_FAILED');
+      if(lifecycle.status!=='succeeded'||signal.aborted)throw new Error('WORKER_ABORTED');
+      await completeTenantTask(pool,tenantId,task.id,workerId,lifecycle.output||{});
     }finally{
       if(timeout)clearTimeout(timeout);
     }

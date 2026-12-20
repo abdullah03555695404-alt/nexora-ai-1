@@ -6,27 +6,25 @@ import {resolveTenantIdForOwner} from '../db/postgres/tenantIdentity.ts';
 import {withTenant} from '../db/postgres/tenant.ts';
 import {orchestrateCompanyGoal} from '../agents/companyOrchestrator.ts';
 import {normalizeQueueStatus} from '../agents/queueStatus.ts';
+import {mapTaskApiError,parseTaskSubmission} from '../agents/taskApiContract.ts';
 
 export const autonomousRoutes=Router();
 autonomousRoutes.use(requireAuth);
 
 autonomousRoutes.post('/autonomous/breakdown',async(req:AuthedRequest,res:Response)=>{
   try{
-    const prompt=typeof req.body?.prompt==='string'?req.body.prompt.trim():'';
-    if(!prompt||prompt.length>20000){
-      res.status(400).json({error:'Prompt must contain 1–20000 characters.'});return;
-    }
+    const submission=parseTaskSubmission(req.body);
     const pool=await getPostgresPool();
     const ownerId=req.auth!.user!.id;
     const tenantId=await resolveTenantIdForOwner(pool,ownerId);
-    const result=await orchestrateCompanyGoal(pool,{tenantId,ownerId,goal:prompt});
+    const result=await orchestrateCompanyGoal(pool,{tenantId,ownerId,goal:submission.goal,idempotencyKey:submission.idempotencyKey});
     res.status(result.created?202:200).json({success:true,...result,
       execution:'Durable PostgreSQL queue. A separately running worker is required to execute tasks.'});
   }catch(error){
-    const message=error instanceof Error?error.message:'Company orchestration failed.';
-    const status=message==='TENANT_MEMBERSHIP_REQUIRED'?403:
-      message.includes('NOT_CONFIGURED')||message.includes('API_KEY')?503:400;
-    res.status(status).json({success:false,error:message});
+    const mapped=mapTaskApiError(error);
+    const requestId=String(res.getHeader('X-Request-ID')||'unknown');
+    process.stderr.write(JSON.stringify({level:'error',event:'autonomous_breakdown_failed',requestId,code:mapped.code})+'\\n');
+    res.status(mapped.status).json({success:false,error:mapped.code,requestId});
   }
 });
 

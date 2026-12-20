@@ -2,6 +2,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import type {PgPool} from '../agents/postgresQueue.ts';
 import {withTenant} from '../db/postgres/tenant.ts';
 import {socialStatusToQueueStatus} from '../agents/queueStatus.ts';
+import {validatePublishReceipt,validateScheduleTime} from './socialPublishing.ts';
 
 export type SocialPlatform='youtube'|'tiktok'|'instagram'|'facebook'|'x';
 export interface PublishInput {id:string;platform:SocialPlatform;content:Record<string,unknown>;}
@@ -12,13 +13,6 @@ export interface SocialPlatformAdapter {
 }
 export type SocialAdapters=Partial<Record<SocialPlatform,SocialPlatformAdapter>>;
 const PLATFORMS=new Set<SocialPlatform>(['youtube','tiktok','instagram','facebook','x']);
-const PUBLISHED_HOSTS:Record<SocialPlatform,string[]>={
-  youtube:['youtube.com','youtu.be'],
-  tiktok:['tiktok.com'],
-  instagram:['instagram.com'],
-  facebook:['facebook.com','fb.watch'],
-  x:['x.com','twitter.com']
-};
 const hash=(token:string)=>createHash('sha256').update(token).digest('hex');
 export function reviewSocialContent(platform:SocialPlatform,content:Record<string,unknown>){
  const body=String(content.text||content.caption||'').trim();
@@ -89,8 +83,7 @@ export async function confirmSocialPost(pool:PgPool,input:{
 
 
 export async function scheduleApprovedSocialPost(pool:PgPool,input:{tenantId:string;postId:string;scheduledAt:string}){
- const when=new Date(input.scheduledAt);
- if(!Number.isFinite(when.getTime())||when.getTime()<Date.now()-60000||when.getTime()>Date.now()+365*86400000)throw new Error('SCHEDULE_TIME_OUT_OF_RANGE');
+ const when=validateScheduleTime(input.scheduledAt);
  return withTenant(pool,{tenantId:input.tenantId},async client=>{
   const r=await client.query(`UPDATE social_posts SET status='approved',scheduled_at=$1,available_at=$1,updated_at=now()
    WHERE tenant_id=$2 AND id=$3 AND status='queued' AND policy_status='passed'
@@ -125,13 +118,8 @@ export async function publishOneSocialPost(
     const receipt=await adapter.publish({
       id:post.id,platform:post.platform as SocialPlatform,content:post.content
     });
-    const url=new URL(receipt.url);
-    const host=url.hostname.toLowerCase();
-    const allowed=PUBLISHED_HOSTS[post.platform as SocialPlatform].some(
-      domain=>host===domain||host.endsWith('.'+domain)
-    );
-    if(url.protocol!=='https:'||!allowed||!(await adapter.verify(receipt.url)))
-      throw new Error('PUBLISHED_URL_VERIFICATION_FAILED');
+    validatePublishReceipt(post.platform,receipt);
+    if(!(await adapter.verify(receipt.url)))throw new Error('PUBLISHED_URL_VERIFICATION_FAILED');
     await withTenant(pool,{tenantId},async client=>{
       const r=await client.query(
         "UPDATE social_posts SET status='published',external_post_id=$1,published_url=$2,last_error=NULL,updated_at=now() WHERE tenant_id=$3 AND id=$4 AND status='publishing'",
