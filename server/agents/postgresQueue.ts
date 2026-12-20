@@ -12,11 +12,11 @@ function validateEnqueueInput(input:{
 }):void{
   const validText=(value:unknown,max:number)=>typeof value==='string'&&value.trim().length>0&&value.length<=max;
   if(!validText(input.ownerId,256)||
-     !/^[a-z][a-z0-9_-]{1,63}$/i.test(input.department)||
-     !/^[a-z][a-z0-9_-]{0,63}$/i.test(input.kind)||
+     typeof input.department!=='string'||!/^[a-z][a-z0-9_-]{1,63}$/i.test(input.department)||
+     typeof input.kind!=='string'||!/^[a-z][a-z0-9_-]{0,63}$/i.test(input.kind)||
      !validText(input.title,240)||
      !validText(input.prompt,50_000)||
-     !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(input.idempotencyKey)||
+     typeof input.idempotencyKey!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(input.idempotencyKey)||
      (input.priority!==undefined&&(!Number.isSafeInteger(input.priority)||input.priority<0||input.priority>100))||
      (input.maxAttempts!==undefined&&(!Number.isSafeInteger(input.maxAttempts)||input.maxAttempts<1||input.maxAttempts>8))){
     throw new Error('TASK_INPUT_INVALID');
