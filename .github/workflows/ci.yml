@@ -1,9 +1,9 @@
 name: NEXORA Repair CI
 on:
   pull_request:
-    branches: [repair/nexora-full-repair-20261217]
+    branches: [repair/nexora-full-repair-20261217, gemini/nexora-step-by-step]
   push:
-    branches: [repair/nexora-full-repair-20261217]
+    branches: [repair/nexora-full-repair-20261217, gemini/nexora-step-by-step]
   workflow_dispatch:
 
 permissions:
