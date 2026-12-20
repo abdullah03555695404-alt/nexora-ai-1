@@ -89,3 +89,14 @@ test('dependent company tasks are not claimable until every prerequisite succeed
   assert.match(dependencyGuard,/dependsOnTaskIds/);
   assert.match(dependencyGuard,/succeeded/);
 });
+
+test('dead-lettering a prerequisite also dead-letters dependent company tasks',async()=>{
+  const pool=new FakePool((sql):PgResult<Record<string,unknown>>=>{
+    if(sql.includes('WITH RECURSIVE blocked_dependents'))return {rows:[{id:'dependent-task'}],rowCount:1};
+    return {rows:[],rowCount:1};
+  });
+  await failTenantTask(pool,tenantId,{...task,attempt:3,max_attempts:3},'worker-1','FINAL_FAILURE');
+  assert.ok(pool.client.calls.some(x=>x.sql.includes('WITH RECURSIVE blocked_dependents')));
+  assert.ok(pool.client.calls.some(x=>x.sql.includes('UPDATE company_agent_runs')&&x.params.includes('dependent-task')));
+  assert.ok(pool.client.calls.some(x=>x.sql.includes('DEPENDENCY_FAILED')&&x.params.includes('dependent-task')));
+});
