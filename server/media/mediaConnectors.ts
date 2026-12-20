@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {validateMediaMetadata} from './mediaContracts.ts';
 
 export type MediaKind='image'|'audio'|'video';
 export interface MediaArtifact {
@@ -102,12 +103,13 @@ export async function generateMediaArtifact(input:{kind:MediaKind;prompt:string;
   for(let attempt=1;attempt<=2;attempt++){
    try{
     const generated=await invoke(connector,input.prompt,input.signal);
+    const metadata={...generated.metadata,...validateMediaMetadata(input.kind,generated.metadata)};
     const sha256=createHash('sha256').update(generated.bytes).digest('hex');
     const saved=await input.store.put({kind:input.kind,bytes:generated.bytes,mimeType:generated.mimeType,
-      filename:`nexora-${input.kind}-${sha256.slice(0,16)}`,metadata:generated.metadata});
+      filename:`nexora-${input.kind}-${sha256.slice(0,16)}`,metadata});
     const url=new URL(saved.url);if(url.protocol!=='https:')throw new Error('MEDIA_STORAGE_URL_MUST_BE_HTTPS');
     return {provider:connector.id,model:connector.model,kind:input.kind,url:url.toString(),mimeType:generated.mimeType,
-      sizeBytes:generated.bytes.length,sha256,metadata:generated.metadata,createdAt:new Date().toISOString()};
+      sizeBytes:generated.bytes.length,sha256,metadata,createdAt:new Date().toISOString()};
    }catch(error){
     const e=error as Error&{retryAfterMs?:number};errors.push(`${connector.id}:${e.message}`);
     if(input.signal.aborted)throw new Error('MEDIA_GENERATION_CANCELLED');
