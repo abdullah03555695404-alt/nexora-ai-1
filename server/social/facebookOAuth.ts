@@ -1,21 +1,10 @@
 import {randomBytes} from 'node:crypto';
 import {decryptOAuthToken,encryptOAuthToken,signOAuthState,verifyOAuthState} from './oauthSecurity.ts';
 import {getPostgresPool} from '../db/postgres/pool.ts';
+import {readFacebookOAuthConfig} from './facebookOAuthConfig.ts';
 
 type StoredToken={ciphertext:string;iv:string;auth_tag:string;expires_at:Date|string};
-function credentials(){
- const appId=process.env.FB_APP_ID?.trim(),appSecret=process.env.FB_APP_SECRET?.trim();
- const pageId=process.env.FB_PAGE_ID?.trim(),redirect=process.env.PUBLIC_BASE_URL?.trim();
- const key=process.env.FB_TOKEN_ENCRYPTION_KEY?.trim();
- const graphApiVersion=(process.env.FB_GRAPH_API_VERSION||'v27.0').trim();
- if(!appId||!appSecret||!pageId||!redirect||!key)throw new Error('FACEBOOK_OAUTH_CONFIGURATION_MISSING');
- if(!/^v[0-9]{1,2}\.0$/.test(graphApiVersion))throw new Error('FACEBOOK_GRAPH_API_VERSION_INVALID');
- const encryptionKey=/^[a-f0-9]{64}$/i.test(key)?Buffer.from(key,'hex'):Buffer.from(key,'base64');
- if(encryptionKey.length!==32)throw new Error('FB_TOKEN_ENCRYPTION_KEY_MUST_BE_32_BYTES');
- const base=new URL(redirect);
- if(base.protocol!=='https:'&&base.hostname!=='localhost')throw new Error('PUBLIC_BASE_URL_MUST_USE_HTTPS');
- return {appId,appSecret,pageId,graphApiVersion,redirectUri:new URL('/api/social/facebook/oauth/callback',base).toString(),encryptionKey};
-}
+function credentials(){return readFacebookOAuthConfig(process.env);}
 export function encryptFacebookToken(token:string,key:Buffer){
  if(!token||token.length>8192)throw new Error('FACEBOOK_TOKEN_INVALID');
  return encryptOAuthToken(token,key);
