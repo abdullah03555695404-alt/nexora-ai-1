@@ -1,6 +1,7 @@
 import {withTenant} from '../db/postgres/tenant.ts';
 import {normalizeQueueStatus,type QueueStatus} from './queueStatus.ts';
 import {calculateRetryDelayMs,sanitizeQueueError,shouldDeadLetter} from './queueRetryPolicy.ts';
+import {listTenantIdsForWorker} from '../db/postgres/tenantIdentity.ts';
 export interface PgResult<T=Record<string,unknown>> {rows:T[];rowCount:number|null;}
 export interface PgClient {query<T=Record<string,unknown>>(sql:string,params?:unknown[]):Promise<PgResult<T>>;release():void;}
 export interface PgPool {connect():Promise<PgClient>;query<T=Record<string,unknown>>(sql:string,params?:unknown[]):Promise<PgResult<T>>;}
@@ -35,20 +36,25 @@ export async function extendLease(pool:PgPool,taskId:string,workerId:string,leas
 export async function recoverExpiredLeases(pool:PgPool,limit=100){
   if(!Number.isSafeInteger(limit)||limit<1)throw new Error('QUEUE_RECOVERY_LIMIT_INVALID');
   const batchLimit=Math.min(1000,limit);
-  const c=await pool.connect();
-  try{
-    await c.query('BEGIN');
-    const q=await c.query<{id:string;attempt:number;max_attempts:number;last_error:string|null;state:string}>(
-      "WITH expired AS (SELECT id,attempt,max_attempts,last_error FROM tasks WHERE state='running' AND lease_until<=now() ORDER BY lease_until ASC LIMIT $1 FOR UPDATE SKIP LOCKED), moved AS (UPDATE tasks t SET state=CASE WHEN e.attempt>=e.max_attempts THEN 'dead_letter' ELSE 'retry_wait' END,available_at=CASE WHEN e.attempt>=e.max_attempts THEN now() ELSE now()+((LEAST(3600,POWER(2,GREATEST(0,e.attempt-1)))::int) * interval '1 second') END,lease_owner=NULL,lease_until=NULL,last_error=COALESCE(e.last_error,'Worker lease expired.'),updated_at=now() FROM expired e WHERE t.id=e.id RETURNING t.id,t.attempt,t.max_attempts,t.last_error,t.state) SELECT * FROM moved",
-      [batchLimit]
-    );
-    for(const t of q.rows){
-      if(t.state==='dead_letter'){
-        await c.query("INSERT INTO dead_letter_queue(task_id,attempts,error,failed_at) VALUES($1,$2,$3,now()) ON CONFLICT(task_id) DO UPDATE SET attempts=EXCLUDED.attempts,error=EXCLUDED.error,failed_at=now()",[t.id,t.attempt,t.last_error||'Worker lease expired.']);
+  const tenantIds=await listTenantIdsForWorker(pool);
+  let recovered=0,deadLettered=0;
+  for(const tenantId of tenantIds){
+    const result=await withTenant(pool,{tenantId},async client=>{
+      const q=await client.query<{id:string;tenant_id:string;attempt:number;max_attempts:number;last_error:string|null;state:string}>(
+        "WITH expired AS (SELECT tenant_id,id,attempt,max_attempts,last_error FROM tasks WHERE tenant_id=$2 AND state='running' AND lease_until<=now() ORDER BY lease_until ASC LIMIT $1 FOR UPDATE SKIP LOCKED), moved AS (UPDATE tasks t SET state=CASE WHEN e.attempt>=e.max_attempts THEN 'dead_letter' ELSE 'retry_wait' END,available_at=CASE WHEN e.attempt>=e.max_attempts THEN now() ELSE now()+((LEAST(3600,POWER(2,GREATEST(0,e.attempt-1)))::int) * interval '1 second') END,lease_owner=NULL,lease_until=NULL,last_error=COALESCE(e.last_error,'Worker lease expired.'),updated_at=now() FROM expired e WHERE t.tenant_id=e.tenant_id AND t.id=e.id RETURNING t.id,t.tenant_id,t.attempt,t.max_attempts,t.last_error,t.state) SELECT * FROM moved",
+        [batchLimit,tenantId]
+      );
+      for(const task of q.rows){
+        if(task.state==='dead_letter'){
+          await client.query("INSERT INTO dead_letter_queue(tenant_id,task_id,attempts,error,failed_at) VALUES($1,$2,$3,$4,now()) ON CONFLICT(tenant_id,task_id) DO UPDATE SET attempts=EXCLUDED.attempts,error=EXCLUDED.error,failed_at=now()",
+            [tenantId,task.id,task.attempt,task.last_error||'Worker lease expired.']);
+        }
+        await client.query("INSERT INTO audit_logs(tenant_id,actor,event,entity_type,entity_id,details) VALUES($1,'system:queue-reaper',$2,'task',$3,$4::jsonb)",
+          [tenantId,task.state==='dead_letter'?'task.lease_expired_dead_letter':'task.lease_expired_retry',task.id,JSON.stringify({attempt:task.attempt,maxAttempts:task.max_attempts})]);
       }
-      await c.query("INSERT INTO audit_logs(actor,event,entity_type,entity_id,details) VALUES('system:queue-reaper',$1,'task',$2,$3::jsonb)",[t.state==='dead_letter'?'task.lease_expired_dead_letter':'task.lease_expired_retry',t.id,JSON.stringify({attempt:t.attempt,maxAttempts:t.max_attempts})]);
-    }
-    await c.query('COMMIT');
-    return {recovered:q.rows.length,deadLettered:q.rows.filter(x=>x.state==='dead_letter').length};
-  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
+      return {recovered:q.rows.length,deadLettered:q.rows.filter(task=>task.state==='dead_letter').length};
+    });
+    recovered+=result.recovered;deadLettered+=result.deadLettered;
+  }
+  return {recovered,deadLettered};
 }
