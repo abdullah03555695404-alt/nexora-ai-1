@@ -9,10 +9,10 @@ import {createTaskHandlers} from '../workers/taskHandlers.ts';
 import { DEFAULT_AGENT_POLICY, ROLE_SYSTEM_PROMPTS, type AgentRole, type TaskKind } from './agentTypes.ts';
 
 const roleFor:Record<TaskKind,AgentRole>={
-  research:'researcher',code:'coder',image:'image',website:'website',app:'app'
+  research:'researcher',code:'coder',image:'image',website:'website',app:'app',qa:'tester',writing:'writer'
 };
 const departmentFor:Record<TaskKind,string>={
-  research:'research',code:'planning',image:'image',website:'website',app:'app'
+  research:'research',code:'planning',image:'image',website:'website',app:'app',qa:'quality',writing:'content'
 };
 const workerId=()=>`nexora-hr-${process.pid}`;
 
