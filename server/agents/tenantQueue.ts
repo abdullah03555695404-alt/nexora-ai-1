@@ -76,17 +76,20 @@ export async function settleTenantBudget(pool:PgPool,input:{
   if(!input.provider||input.provider.length>80||!input.model||input.model.length>160)
     throw new Error('BUDGET_PROVIDER_METADATA_INVALID');
   return withTenant(pool,{tenantId:input.tenantId},async client=>{
-    const reservation=await client.query(
-      "UPDATE budget_reservations SET state='settled',updated_at=now() WHERE tenant_id=$1 AND idempotency_key=$2 AND state='reserved' RETURNING id",
+    const reservation=await client.query<{id:string;task_id:string|null}>(
+      "UPDATE budget_reservations SET state='settled',updated_at=now() WHERE tenant_id=$1 AND idempotency_key=$2 AND state='reserved' RETURNING id,task_id",
       [input.tenantId,input.idempotencyKey]
     );
     if(reservation.rowCount!==1)throw new Error('BUDGET_RESERVATION_NOT_FOUND_OR_ALREADY_SETTLED');
+    const reservedTaskId=reservation.rows[0]?.task_id??null;
+    if(input.taskId!==undefined&&(input.taskId||null)!==reservedTaskId)
+      throw new Error('BUDGET_RESERVATION_TASK_MISMATCH');
     const ledger=await client.query(
       `INSERT INTO spend_ledger(tenant_id,provider,model,task_id,idempotency_key,tokens_in,tokens_out,cost_micros,status)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'settled')
        ON CONFLICT(tenant_id,idempotency_key) DO NOTHING
        RETURNING id`,
-      [input.tenantId,input.provider,input.model,input.taskId||null,input.idempotencyKey,
+      [input.tenantId,input.provider,input.model,reservedTaskId,input.idempotencyKey,
        input.tokensIn,input.tokensOut,input.costMicros]
     );
     if(ledger.rowCount!==1)throw new Error('BUDGET_LEDGER_IDEMPOTENCY_CONFLICT');
