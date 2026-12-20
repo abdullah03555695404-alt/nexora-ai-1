@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {claimTenantTask,completeTenantTask,failTenantTask} from '../agents/tenantQueue.ts';
+import {claimTenantTask,completeTenantTask,failTenantTask,recoverTenantLeases} from '../agents/tenantQueue.ts';
 import type {PgPool,PgClient,PgResult,QueueTask} from '../agents/postgresQueue.ts';
 
 type Call={sql:string;params:unknown[]};
@@ -54,4 +54,15 @@ test('tenant task failure redacts credentials and records retry or dead-letter t
   const audit=pool.client.calls.find(x=>x.sql.includes('INSERT INTO audit_logs'));
   assert.equal(audit?.params[0],tenantId);
   assert.equal(audit?.params[2],'task.retry_scheduled');
+});
+
+test('tenant lease recovery records retry and dead-letter audit events',async()=>{
+  const pool=new FakePool(sql=>sql.includes('WITH expired AS')?{
+    rows:[{id:'task-dead',attempt:3,max_attempts:3,state:'dead_letter'}],rowCount:1
+  }:{rows:[],rowCount:1});
+  const result=await recoverTenantLeases(pool,tenantId,25);
+  assert.deepEqual(result,{recovered:1,deadLettered:1});
+  const audit=pool.client.calls.find(x=>x.sql.includes('INSERT INTO audit_logs'));
+  assert.equal(audit?.params[0],tenantId);
+  assert.equal(audit?.params[2],'task.lease_expired_dead_letter');
 });
