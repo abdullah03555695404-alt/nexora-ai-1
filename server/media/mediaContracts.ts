@@ -30,7 +30,7 @@ export function validateMediaMetadata(kind:MediaKind,input:Record<string,unknown
     result.thumbnailMimeType=input.thumbnailMimeType.toLowerCase();result.thumbnailSizeBytes=Number(input.thumbnailSizeBytes);
   }
   if(input.caption!==undefined){
-    if(typeof input.caption!=='string'||input.caption.length>2200||/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/.test(input.caption))throw new Error('MEDIA_METADATA_CAPTION_INVALID');
+    if(typeof input.caption!=='string'||input.caption.length>2200||/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(input.caption))throw new Error('MEDIA_METADATA_CAPTION_INVALID');
     result.caption=input.caption.trim();
   }
   return result;
