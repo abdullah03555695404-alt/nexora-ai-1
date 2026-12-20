@@ -7,7 +7,7 @@ test('readiness is ready only when database, worker and at least one adapter are
   assert.equal(snapshot.status,'ready');
   assert.deepEqual(snapshot.queue,{queued:4,running:2});
   assert.deepEqual(snapshot.agentRunner,{enabled:true,status:'enabled'});
-  assert.deepEqual(snapshot.adapters,{ready:true,available:['gemini','mock-social']});
+  assert.deepEqual(snapshot.adapters,{ready:true,configured:['gemini','mock-social']});
 });
 
 test('readiness reports disabled worker without claiming agents are running',()=>{
