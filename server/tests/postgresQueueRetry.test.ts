@@ -17,11 +17,13 @@ class FakeClient implements PgClient {
 class FakePool implements PgPool {
   client:FakeClient;
   connects=0;
+  poolCalls:Call[]=[];
   constructor(responder:(sql:string,params:unknown[])=>PgResult=()=>({rows:[],rowCount:1})){
     this.client=new FakeClient(responder);
   }
   async connect(){this.connects++;return this.client;}
-  async query<T=Record<string,unknown>>():Promise<PgResult<T>>{
+  async query<T=Record<string,unknown>>(sql:string,params:unknown[]=[]):Promise<PgResult<T>>{
+    this.poolCalls.push({sql,params});
     return {rows:[],rowCount:1} as PgResult<T>;
   }
 }
@@ -56,7 +58,7 @@ test('extendLease validates and clamps lease durations',async()=>{
   await assert.rejects(()=>extendLease(pool,'task-1','worker-1',Number.NaN),/QUEUE_WORKER_INPUT_INVALID/);
   assert.equal(pool.client.calls.length,0);
   await extendLease(pool,'task-1','worker-1',1);
-  assert.equal(pool.client.calls[0]?.params[0],15);
+  assert.equal(pool.poolCalls[0]?.params[0],15);
 });
 
 test('fail rolls back and releases the connection when the worker lease was lost',async()=>{
