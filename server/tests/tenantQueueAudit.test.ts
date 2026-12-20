@@ -75,3 +75,17 @@ test('tenant queue rejects invalid worker lease durations and recovery limits',a
   await assert.rejects(()=>recoverTenantLeases(pool,tenantId,Number.NaN),/QUEUE_RECOVERY_LIMIT_INVALID/);
   assert.equal(pool.client.calls.length,0);
 });
+
+test('dependent company tasks are not claimable until every prerequisite succeeded',async()=>{
+  let dependencyGuard='';
+  const pool=new FakePool((sql):PgResult<Record<string,unknown>>=>{
+    if(sql.includes('SELECT max_concurrency'))return {rows:[{max_concurrency:2}],rowCount:1};
+    if(sql.includes('SELECT count(*)'))return {rows:[{count:'0'}],rowCount:1};
+    if(sql.includes('SELECT id,owner_id')){dependencyGuard=sql;return {rows:[],rowCount:0};}
+    return {rows:[],rowCount:1};
+  });
+  const claimed=await claimTenantTask(pool,tenantId,'worker-1',60);
+  assert.equal(claimed,null);
+  assert.match(dependencyGuard,/dependsOnTaskIds/);
+  assert.match(dependencyGuard,/succeeded/);
+});
