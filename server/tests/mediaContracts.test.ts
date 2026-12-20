@@ -15,6 +15,7 @@ test('video contract accepts valid resolution, duration, aspect ratio, thumbnail
 test('video contract rejects missing or excessive duration and invalid resolution',()=>{
   for(const metadata of [
     {width:1920,height:1080},
+    {durationSeconds:10},
     {width:1920,height:1080,durationSeconds:0},
     {width:1920,height:1080,durationSeconds:3601},
     {width:0,height:1080,durationSeconds:20},
@@ -23,13 +24,13 @@ test('video contract rejects missing or excessive duration and invalid resolutio
 });
 
 test('thumbnail format and size are constrained',()=>{
-  assert.throws(()=>validateMediaMetadata('video',{durationSeconds:10,thumbnailMimeType:'image/svg+xml',thumbnailSizeBytes:100}),/MEDIA_METADATA_THUMBNAIL_INVALID/);
-  assert.throws(()=>validateMediaMetadata('video',{durationSeconds:10,thumbnailMimeType:'image/png',thumbnailSizeBytes:6*1024*1024}),/MEDIA_METADATA_THUMBNAIL_INVALID/);
+  assert.throws(()=>validateMediaMetadata('video',{width:1280,height:720,durationSeconds:10,thumbnailMimeType:'image/svg+xml',thumbnailSizeBytes:100}),/MEDIA_METADATA_THUMBNAIL_INVALID/);
+  assert.throws(()=>validateMediaMetadata('video',{width:1280,height:720,durationSeconds:10,thumbnailMimeType:'image/png',thumbnailSizeBytes:6*1024*1024}),/MEDIA_METADATA_THUMBNAIL_INVALID/);
 });
 
 test('captions are bounded and reject control characters',()=>{
-  assert.throws(()=>validateMediaMetadata('video',{durationSeconds:10,caption:'x'.repeat(2201)}),/MEDIA_METADATA_CAPTION_INVALID/);
-  assert.throws(()=>validateMediaMetadata('video',{durationSeconds:10,caption:'hello\u0000world'}),/MEDIA_METADATA_CAPTION_INVALID/);
+  assert.throws(()=>validateMediaMetadata('video',{width:1280,height:720,durationSeconds:10,caption:'x'.repeat(2201)}),/MEDIA_METADATA_CAPTION_INVALID/);
+  assert.throws(()=>validateMediaMetadata('video',{width:1280,height:720,durationSeconds:10,caption:'hello\u0000world'}),/MEDIA_METADATA_CAPTION_INVALID/);
 });
 
 test('image and audio contracts enforce their respective metadata rules',()=>{
