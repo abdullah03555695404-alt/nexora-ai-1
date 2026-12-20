@@ -1,6 +1,7 @@
 import {notifyOpsAlert} from '../monitoring/alerts.ts';
 import {getPostgresPool} from '../db/postgres/pool.ts';
 import {startFairTenantWorker} from './workerRuntime.ts';
+import {parseWorkerRuntimeConfig} from './workerRuntimeConfig.ts';
 import {createTaskHandlers} from './taskHandlers.ts';
 import {startSocialPublisher} from './socialPublisher.ts';
 
@@ -19,11 +20,12 @@ if(process.env.NEXORA_WORKER_ENABLED!=='true'){
   const pool=await getPostgresPool();
   const socialController=new AbortController();
   void startSocialPublisher(socialController.signal).catch(error=>{process.stderr.write('[social-publisher] stopped: '+(error instanceof Error?error.name:'unknown')+'\\n');void notifyOpsAlert('social_publisher_stopped',error instanceof Error?error.name:'unknown');});
+  const workerConfig=parseWorkerRuntimeConfig({
+    ...process.env,
+    NEXORA_WORKER_ID:process.env.NEXORA_WORKER_ID||`nexora-worker-${process.pid}`
+  });
   const handle=await startFairTenantWorker(pool,createTaskHandlers(),{
-    workerId:process.env.NEXORA_WORKER_ID||`nexora-worker-${process.pid}`,
-    concurrency:Number(process.env.NEXORA_WORKER_CONCURRENCY||2),
-    pollMs:Number(process.env.NEXORA_WORKER_POLL_MS||2000),
-    leaseSeconds:120,heartbeatMs:30000,reapEveryLoops:10
+    ...workerConfig,reapEveryLoops:10
   });
   process.stdout.write('NEXORA fair tenant worker started.\n');
   const stop=()=>{socialController.abort();void handle.stop().finally(()=>process.exit(0));};
