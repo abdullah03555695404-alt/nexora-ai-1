@@ -22,7 +22,7 @@ test('Facebook OAuth config resolves placeholder environment values without expo
 });
 
 test('Facebook OAuth config fails closed when any required environment value is missing',()=>{
-  for(const key of Object.keys(validEnv)){
+  for(const key of ['FB_APP_ID','FB_APP_SECRET','FB_PAGE_ID','PUBLIC_BASE_URL','FB_TOKEN_ENCRYPTION_KEY']){
     const env={...validEnv};
     delete env[key as keyof typeof env];
     assert.throws(()=>readFacebookOAuthConfig(env),/FACEBOOK_OAUTH_CONFIGURATION_MISSING/);

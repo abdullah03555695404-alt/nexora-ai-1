@@ -93,7 +93,7 @@ test('final failed attempt moves task to dead-letter queue atomically',async()=>
   const update=pool.client.calls.find(x=>x.sql.includes('UPDATE tasks SET state=$1'));
   assert.equal(update?.params[0],'dead_letter');
   assert.ok(pool.client.calls.some(x=>x.sql.includes('INSERT INTO dead_letter_queue')));
-  assert.ok(pool.client.calls.some(x=>x.sql.includes('task.dead_letter')));
+  assert.ok(pool.client.calls.some(x=>x.sql.includes('INSERT INTO audit_logs')&&x.params[1]==='task.dead_letter'));
   assert.equal(pool.client.calls.at(-1)?.sql,'COMMIT');
 });
 
@@ -115,8 +115,8 @@ test('expired leases are recovered and exhausted attempts enter the dead-letter 
   assert.deepEqual(result,{recovered:2,deadLettered:1});
   assert.ok(pool.client.calls.some(x=>x.sql.includes('FOR UPDATE SKIP LOCKED')));
   assert.ok(pool.client.calls.some(x=>x.sql.includes('INSERT INTO dead_letter_queue')&&x.params[0]==='dead-1'));
-  assert.ok(pool.client.calls.some(x=>x.sql.includes('task.lease_expired_retry')));
-  assert.ok(pool.client.calls.some(x=>x.sql.includes('task.lease_expired_dead_letter')));
+  assert.ok(pool.client.calls.some(x=>x.sql.includes('INSERT INTO audit_logs')&&x.params[1]==='task.lease_expired_retry'));
+  assert.ok(pool.client.calls.some(x=>x.sql.includes('INSERT INTO audit_logs')&&x.params[1]==='task.lease_expired_dead_letter'));
   assert.equal(pool.client.calls.at(-1)?.sql,'COMMIT');
   assert.equal(pool.client.released,true);
 });
