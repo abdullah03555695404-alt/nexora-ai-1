@@ -1,4 +1,5 @@
 import express from 'express';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import './db/sqlite.ts';
@@ -23,6 +24,10 @@ import { companyDashboardRoutes } from './routes/companyDashboardRoutes.ts';
 
 const app = express();
 app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Request-ID', randomUUID());
+    next();
+  });
 app.set('trust proxy', 1);
 
 app.use((_req, res, next) => {
@@ -71,7 +76,20 @@ app.use((err: { status?: number; type?: string; message?: string }, req: express
     return;
   }
   if (req.path.startsWith('/api')) {
-    res.status(err?.status || 400).json({ error: err?.message || 'Malformed API request.' });
+    const requestId = String(res.getHeader('X-Request-ID') || 'unknown');
+    console.error(JSON.stringify({
+      level: 'error',
+      event: 'api_request_error',
+      requestId,
+      method: req.method,
+      path: req.path,
+      status: err?.status || 400,
+      errorType: err?.type || 'unknown',
+    }));
+    res.status(err?.status || 400).json({
+      error: process.env.NODE_ENV === 'production' ? 'Request could not be processed.' : (err?.message || 'Malformed API request.'),
+      requestId,
+    });
     return;
   }
   next(err);
