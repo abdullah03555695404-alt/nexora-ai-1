@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type {Request,RequestHandler} from 'express';
 
 export interface RateLimitDecision {allowed:boolean;limit:number;remaining:number;resetAt:number;retryAfterMs:number;}
@@ -14,6 +15,7 @@ export function createRateLimitGuard(options:RateLimitOptions){
     throw new Error('RATE_LIMIT_CONFIG_INVALID');
   const windows=new Map<string,WindowState>();
   return {
+    limit,windowMs,
     consume(key:string):RateLimitDecision {
       if(typeof key!=='string'||!key.trim()||key.length>256)throw new Error('RATE_LIMIT_KEY_INVALID');
       const current=now();
@@ -51,9 +53,70 @@ export function createRateLimitMiddleware(
   guard:ReturnType<typeof createRateLimitGuard>,
   resolveKey:(request:Request)=>string
 ):RequestHandler {
-  return (request,response,next)=>{
+  let cleanupCounter=0;
+  return async(request,response,next)=>{
     try{
-      const decision=guard.consume(resolveKey(request));
+      const key=resolveKey(request);
+      if(typeof key!=='string'||!key.trim()||key.length>256)
+        throw new Error('RATE_LIMIT_KEY_INVALID');
+
+      if((process.env.DATABASE_URL||'').trim()){
+        try{
+          const keyHash=crypto.createHash('sha256').update(key).digest('hex');
+          const {getPostgresPool}=await import('../db/postgres/pool.ts');
+          const pool=await getPostgresPool();
+          const result=await pool.query<{requests:number|string;window_started_at:Date|string}>(
+            `INSERT INTO api_rate_limits(key_hash,window_started_at,requests,updated_at)
+             VALUES($1,now(),1,now())
+             ON CONFLICT(key_hash) DO UPDATE SET
+               window_started_at=CASE
+                 WHEN api_rate_limits.window_started_at<=now()-($3 * interval '1 millisecond')
+                 THEN now() ELSE api_rate_limits.window_started_at END,
+               requests=CASE
+                 WHEN api_rate_limits.window_started_at<=now()-($3 * interval '1 millisecond')
+                 THEN 1 ELSE api_rate_limits.requests+1 END,
+               updated_at=now()
+             WHERE api_rate_limits.window_started_at<=now()-($3 * interval '1 millisecond')
+                OR api_rate_limits.requests<$2
+             RETURNING requests,window_started_at`,
+            [keyHash,guard.limit,guard.windowMs]
+          );
+          let requests:number,windowStartedAt:number;
+          if(result.rowCount===1&&result.rows[0]){
+            requests=Number(result.rows[0].requests);
+            windowStartedAt=new Date(result.rows[0].window_started_at).getTime();
+          }else{
+            const current=await pool.query<{requests:number|string;window_started_at:Date|string}>(
+              'SELECT requests,window_started_at FROM api_rate_limits WHERE key_hash=$1',[keyHash]
+            );
+            if(!current.rows[0])throw new Error('RATE_LIMIT_COUNTER_UNAVAILABLE');
+            requests=Number(current.rows[0].requests);
+            windowStartedAt=new Date(current.rows[0].window_started_at).getTime();
+          }
+          const resetAt=windowStartedAt+guard.windowMs;
+          const allowed=result.rowCount===1;
+          const remaining=allowed?Math.max(0,guard.limit-requests):0;
+          const retryAfterMs=allowed?0:Math.max(0,resetAt-Date.now());
+          response.setHeader('RateLimit-Limit',String(guard.limit));
+          response.setHeader('RateLimit-Remaining',String(remaining));
+          response.setHeader('RateLimit-Reset',String(Math.ceil(resetAt/1000)));
+          if(!allowed){
+            response.setHeader('Retry-After',String(Math.max(1,Math.ceil(retryAfterMs/1000))));
+            response.status(429).json({error:'RATE_LIMITED',retryAfterMs});
+            return;
+          }
+          if(++cleanupCounter%1000===0){
+            void pool.query("DELETE FROM api_rate_limits WHERE updated_at<now()-interval '1 day'").catch(()=>undefined);
+          }
+          next();
+          return;
+        }catch{
+          response.status(503).json({error:'RATE_LIMIT_PROTECTION_UNAVAILABLE'});
+          return;
+        }
+      }
+
+      const decision=guard.consume(key);
       response.setHeader('RateLimit-Limit',String(decision.limit));
       response.setHeader('RateLimit-Remaining',String(decision.remaining));
       response.setHeader('RateLimit-Reset',String(Math.ceil(decision.resetAt/1000)));
