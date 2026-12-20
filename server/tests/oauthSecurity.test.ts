@@ -16,6 +16,7 @@ test('OAuth token decryption rejects tampering and invalid key sizes',()=>{
 test('OAuth state is signed, expires, and rejects signature tampering',()=>{
   const now=1_800_000_000_000;
   const state=signOAuthState({subject:'user-1',nonce:'nonce-1'},'test-secret',now);
+  assert.equal(state.includes('user-1'),false);
   assert.deepEqual(verifyOAuthState(state,'test-secret',now),{subject:'user-1',nonce:'nonce-1',issuedAt:now});
   assert.throws(()=>verifyOAuthState(state,'wrong-secret',now),/OAUTH_STATE_INVALID/);
   assert.throws(()=>verifyOAuthState(state,'test-secret',now+601_000),/OAUTH_STATE_EXPIRED/);
@@ -25,4 +26,9 @@ test('OAuth state rejects malformed and future-issued values',()=>{
   const now=1_800_000_000_000;
   const future=signOAuthState({subject:'user-1',nonce:'nonce-2'},'test-secret',now+60_000);
   assert.throws(()=>verifyOAuthState(future,'test-secret',now),/OAUTH_STATE_INVALID/);
+});
+
+test('OAuth state refuses weak signing secrets on creation and verification',()=>{
+  assert.throws(()=>signOAuthState({subject:'user-1',nonce:'nonce'},'short'),/OAUTH_STATE_INPUT_INVALID/);
+  assert.throws(()=>verifyOAuthState('opaque.state.value','short'),/OAUTH_STATE_INVALID/);
 });
