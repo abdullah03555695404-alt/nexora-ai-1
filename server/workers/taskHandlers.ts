@@ -1,4 +1,5 @@
 import {streamProviderReply} from '../ai/providerRegistry.ts';
+import {getAgentProfile} from '../agents/agentProfiles.ts';
 import type {TaskHandlers} from './queueWorker.ts';
 import {
   providerCircuitAllows,recordProviderOutcome,reserveTenantBudget,
@@ -8,15 +9,6 @@ import {getPostgresPool} from '../db/postgres/pool.ts';
 import {recordTenantProviderMetric,newTraceId,withNexoraSpan} from '../observability/telemetry.ts';
 import {generateMediaArtifact,createHttpMediaStore,type MediaKind} from '../media/mediaConnectors.ts';
 import {queueSocialPost,type SocialPlatform} from '../social/socialPosting.ts';
-
-const SYSTEM:Record<string,string>={
-  research:'Research the requested topic. Separate verified facts, uncertainty and sources. Never invent citations.',
-  code:'Produce secure maintainable code. Include tests and explain assumptions. Never claim code was executed.',
-  website:'Create a responsive accessible website implementation plan and source artifacts. Do not claim deployment.',
-  app:'Create an application implementation plan and source artifacts. Do not claim deployment.',
-  image:'Create a detailed original image brief. Do not claim an image was rendered.',
-  writing:'Write the requested content with accurate claims and clear structure.'
-};
 
 export function createTaskHandlers():TaskHandlers{
   const textHandler=async(task:any,context:any)=>{
@@ -42,7 +34,7 @@ export function createTaskHandlers():TaskHandlers{
       },async span=>{
         const result=await streamProviderReply({
           provider:'gemini',allowFailover:false,
-          systemInstruction:SYSTEM[task.kind]||'Complete the task accurately and safely.',
+          systemInstruction:getAgentProfile(task.kind).systemPrompt,
           turns:[{role:'user',text:task.prompt}],
           onChunk:()=>{},
           signal:context.signal
