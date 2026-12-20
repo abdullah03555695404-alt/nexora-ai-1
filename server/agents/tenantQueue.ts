@@ -103,6 +103,7 @@ export async function releaseTenantBudget(pool:PgPool,tenantId:string,idempotenc
 export async function claimTenantTask(
   pool:PgPool,tenantId:string,workerId:string,leaseSeconds=90
 ):Promise<QueueTask|null>{
+  if(typeof workerId!=='string'||!workerId.trim()||workerId.length>128||!Number.isSafeInteger(leaseSeconds)||leaseSeconds<1)throw new Error('WORKER_LEASE_INVALID');
   return withTenant(pool,{tenantId},async client=>{
     const tenant=await client.query<{max_concurrency:number}>(
       'SELECT max_concurrency FROM tenants WHERE id=$1 AND status=\'active\' FOR UPDATE',[tenantId]
@@ -243,6 +244,7 @@ export async function recordProviderOutcome(
 }
 
 export async function recoverTenantLeases(pool:PgPool,tenantId:string,limit=100){
+  if(!Number.isSafeInteger(limit)||limit<1)throw new Error('QUEUE_RECOVERY_LIMIT_INVALID');
   return withTenant(pool,{tenantId},async client=>{
     const result=await client.query<{id:string;attempt:number;max_attempts:number;state:string}>(
       `WITH expired AS (
