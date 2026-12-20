@@ -30,6 +30,7 @@ type BuilderRoutesModule = typeof import('../routes/builderRoutes.ts');
 describe('NEXORA AI Security, Multi-AI Failover, Auth, RBAC, Builder & Storage Suite', () => {
   const tempDirs: string[] = [];
   const prevDataDir = process.env.NEXORA_DATA_DIR;
+  const prevDatabaseUrl = process.env.DATABASE_URL;
   let isolatedDataDir = '';
 
   let authMod!: AuthModule;
@@ -41,6 +42,9 @@ describe('NEXORA AI Security, Multi-AI Failover, Auth, RBAC, Builder & Storage S
     isolatedDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexora-isolated-db-'));
     tempDirs.push(isolatedDataDir);
     process.env.NEXORA_DATA_DIR = isolatedDataDir;
+    // This suite explicitly tests the isolated SQLite compatibility store.
+    // Do not let CI's PostgreSQL DATABASE_URL silently switch auth routes to PostgreSQL.
+    delete process.env.DATABASE_URL;
 
     authMod = await import('../middleware/auth.ts');
     builderMod = await import('../routes/builderRoutes.ts');
@@ -70,6 +74,11 @@ describe('NEXORA AI Security, Multi-AI Failover, Auth, RBAC, Builder & Storage S
       delete process.env.NEXORA_DATA_DIR;
     } else {
       process.env.NEXORA_DATA_DIR = prevDataDir;
+    }
+    if (prevDatabaseUrl === undefined) {
+      delete process.env.DATABASE_URL;
+    } else {
+      process.env.DATABASE_URL = prevDatabaseUrl;
     }
     for (const dir of tempDirs) {
       try {
