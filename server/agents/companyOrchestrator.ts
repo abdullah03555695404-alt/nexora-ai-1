@@ -19,8 +19,9 @@ const specialistFor:Record<string,SpecialistKey>={
 };
 function parsePlan(raw:string):PlannedSpecialistTask[]{
   const cleaned=raw.trim().replace(/^\u0060{3}(?:json)?\s*/i,'').replace(/\s*\u0060{3}$/,'');
-  const parsed=JSON.parse(cleaned);
-  const items=Array.isArray(parsed)?parsed:parsed.tasks;
+  let parsed:unknown;
+  try{parsed=JSON.parse(cleaned);}catch{throw new Error('ORCHESTRATOR_PLAN_INVALID');}
+  const items=Array.isArray(parsed)?parsed:(parsed&&typeof parsed==='object'?(parsed as Record<string,unknown>).tasks:undefined);
   if(!Array.isArray(items)||items.length<1||items.length>12)throw new Error('ORCHESTRATOR_PLAN_INVALID');
   return items.map((item:any,index:number)=>{
     const kind=String(item?.kind||'');
