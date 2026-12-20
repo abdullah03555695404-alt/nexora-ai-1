@@ -128,7 +128,17 @@ export async function claimTenantTask(
     );
     if(Number(active.rows[0]?.count||0)>=tenant.rows[0].max_concurrency)return null;
     const selected=await client.query<QueueTask>(
-      "SELECT id,owner_id,department,kind,title,prompt,priority,attempt,max_attempts,checkpoint FROM tasks WHERE tenant_id=$1 AND state IN ('queued','retry_wait') AND available_at<=now() ORDER BY priority DESC,created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED",
+      `SELECT id,owner_id,department,kind,title,prompt,priority,attempt,max_attempts,checkpoint
+       FROM tasks t
+       WHERE t.tenant_id=$1 AND t.state IN ('queued','retry_wait') AND t.available_at<=now()
+         AND NOT EXISTS (
+           SELECT 1
+           FROM jsonb_array_elements_text(COALESCE(t.checkpoint->'dependsOnTaskIds','[]'::jsonb)) dependency(task_id)
+           LEFT JOIN tasks prerequisite
+             ON prerequisite.tenant_id=t.tenant_id AND prerequisite.id::text=dependency.task_id
+           WHERE prerequisite.id IS NULL OR prerequisite.state<>'succeeded'
+         )
+       ORDER BY t.priority DESC,t.created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED`,
       [tenantId]
     );
     const task=selected.rows[0];
