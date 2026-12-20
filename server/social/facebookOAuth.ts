@@ -17,6 +17,7 @@ function credentials(){
  return {appId,appSecret,pageId,graphApiVersion,redirectUri:new URL('/api/social/facebook/oauth/callback',base).toString(),encryptionKey};
 }
 export function encryptFacebookToken(token:string,key:Buffer){
+ if(!token||token.length>8192)throw new Error('FACEBOOK_TOKEN_INVALID');
  return encryptOAuthToken(token,key);
 }
 export function decryptFacebookToken(row:{ciphertext:string;iv:string;authTag:string},key:Buffer){
