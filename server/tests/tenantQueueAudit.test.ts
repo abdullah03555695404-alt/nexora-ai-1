@@ -33,7 +33,8 @@ test('tenant task claim writes a tenant-scoped audit event',async()=>{
   assert.equal(claimed?.id,'task-1');
   const audit=pool.client.calls.find(x=>x.sql.includes('INSERT INTO audit_logs'));
   assert.equal(audit?.params[0],tenantId);
-  assert.equal(audit?.params[2],'task.claimed');
+  assert.match(audit?.sql||/,/ , /'task.claimed'/);
+  assert.equal(audit?.params[2],'task-1');
 });
 
 test('tenant task completion records succeeded transition in the audit table',async()=>{
@@ -41,7 +42,8 @@ test('tenant task completion records succeeded transition in the audit table',as
   await completeTenantTask(pool,tenantId,'task-1','worker-1',{ok:true});
   const audit=pool.client.calls.find(x=>x.sql.includes('INSERT INTO audit_logs'));
   assert.equal(audit?.params[0],tenantId);
-  assert.equal(audit?.params[2],'task.succeeded');
+  assert.match(audit?.sql||'',/'task.succeeded'/);
+  assert.equal(audit?.params[2],'task-1');
 });
 
 test('tenant task failure redacts credentials and records retry or dead-letter transition',async()=>{
@@ -64,7 +66,7 @@ test('tenant lease recovery records retry and dead-letter audit events',async()=
   assert.deepEqual(result,{recovered:1,deadLettered:1});
   const audit=pool.client.calls.find(x=>x.sql.includes('INSERT INTO audit_logs'));
   assert.equal(audit?.params[0],tenantId);
-  assert.equal(audit?.params[2],'task.lease_expired_dead_letter');
+  assert.equal(audit?.params[1],'task.lease_expired_dead_letter');
 });
 
 test('tenant queue rejects invalid worker lease durations and recovery limits',async()=>{
