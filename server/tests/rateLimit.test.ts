@@ -35,7 +35,7 @@ test('rate limit uses retry-after from the oldest request in the window',()=>{
   const guard=createRateLimitGuard({limit:2,windowMs:2000,now:()=>now});
   guard.consume('scope');now=5500;guard.consume('scope');
   const blocked=guard.consume('scope');
-  assert.equal(blocked.retryAfterMs,2000);
+  assert.equal(blocked.retryAfterMs,1500);
   now=7000;
   assert.equal(guard.consume('scope').allowed,true);
 });
