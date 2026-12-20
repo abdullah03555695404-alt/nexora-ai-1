@@ -15,6 +15,7 @@ import { agentRoutes } from './routes/agentRoutes.ts';
 import { internalCronRoutes } from './routes/internalCronRoutes.ts';
 import { healthRoutes } from './routes/healthRoutes.ts';
 import { socialRoutes } from './routes/socialRoutes.ts';
+import { facebookOAuthRoutes } from './routes/facebookOAuthRoutes.ts';
 import { publicationRoutes } from './routes/publicationRoutes.ts';
 import { projectBuilderRoutes } from './routes/projectBuilderRoutes.ts';
 import { tenantRoutes } from './routes/tenantRoutes.ts';
@@ -44,6 +45,7 @@ if (fs.existsSync(ffmpegCoreDir)) app.use('/vendor/ffmpeg/core', express.static(
 // Keep the serverless dispatcher in parity with the full Express server.
 app.use('/api', healthRoutes);
 app.use('/api', socialRoutes);
+app.use('/api', facebookOAuthRoutes);
 app.use('/api', publicationRoutes);
 app.use('/api', projectBuilderRoutes);
 app.use('/api', tenantRoutes);
