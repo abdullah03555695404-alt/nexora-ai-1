@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {enqueue,claim,checkpoint,complete,fail,type PgPool,type PgClient,type PgResult} from '../agents/postgresQueue.ts';
+import {enqueue,claim,checkpoint,complete,fail,recoverExpiredLeases,type PgPool,type PgClient,type PgResult} from '../agents/postgresQueue.ts';
 
 type Call={sql:string;params:unknown[]};
 class FakeClient implements PgClient {
@@ -102,4 +102,26 @@ test('lost lease while failing rolls back without writing a dead-letter record',
   assert.ok(pool.client.calls.some(x=>x.sql==='ROLLBACK'));
   assert.equal(pool.client.calls.some(x=>x.sql.includes('INSERT INTO dead_letter_queue')),false);
   assert.equal(pool.client.released,true);
+});
+
+test('expired leases are recovered and exhausted attempts enter the dead-letter queue',async()=>{
+  const expired=[
+    {id:'retry-1',attempt:1,max_attempts:3,last_error:null,state:'retry_wait'},
+    {id:'dead-1',attempt:3,max_attempts:3,last_error:'last attempt failed',state:'dead_letter'}
+  ];
+  const pool=new FakePool(sql=>sql.includes('WITH expired AS')?{rows:expired,rowCount:2}:{rows:[],rowCount:1});
+  const result=await recoverExpiredLeases(pool,25);
+  assert.deepEqual(result,{recovered:2,deadLettered:1});
+  assert.ok(pool.client.calls.some(x=>x.sql.includes('FOR UPDATE SKIP LOCKED')));
+  assert.ok(pool.client.calls.some(x=>x.sql.includes('INSERT INTO dead_letter_queue')&&x.params[0]==='dead-1'));
+  assert.ok(pool.client.calls.some(x=>x.sql.includes('task.lease_expired_retry')));
+  assert.ok(pool.client.calls.some(x=>x.sql.includes('task.lease_expired_dead_letter')));
+  assert.equal(pool.client.calls.at(-1)?.sql,'COMMIT');
+  assert.equal(pool.client.released,true);
+});
+
+test('expired lease recovery rejects a non-finite batch limit',async()=>{
+  const pool=new FakePool();
+  await assert.rejects(()=>recoverExpiredLeases(pool,Number.NaN),/QUEUE_RECOVERY_LIMIT_INVALID/);
+  assert.equal(pool.client.calls.length,0);
 });
