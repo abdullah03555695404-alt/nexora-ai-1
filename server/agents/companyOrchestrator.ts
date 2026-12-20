@@ -56,7 +56,8 @@ export async function orchestrateCompanyGoal(pool:PgPool,input:{
 },planner:CompanyGoalPlanner=defaultCompanyGoalPlanner){
   const goal=input.goal.trim();
   if(!goal||goal.length>20000)throw new Error('GOAL_MUST_BE_1_TO_20000_CHARACTERS');
-  const idempotencyKey=input.idempotencyKey?.trim()||randomUUID();
+  const idempotencyKey=input.idempotencyKey===undefined?randomUUID():input.idempotencyKey.trim();
+  if(!/^[A-Za-z0-9:_-]{8,200}$/.test(idempotencyKey))throw new Error('COMPANY_RUN_IDEMPOTENCY_KEY_INVALID');
   const existing=await withTenant(pool,{tenantId:input.tenantId},async client=>{
     const result=await client.query<{id:string;status:string;plan:unknown}>(
       'SELECT id,status,plan FROM company_runs WHERE tenant_id=$1 AND idempotency_key=$2',
