@@ -30,3 +30,27 @@ test('readiness rejects invalid queue counters and filters invalid adapter names
   const snapshot=buildReadinessSnapshot({databaseReady:true,workerEnabled:true,queueDepth:0,runningTasks:0,adapters:['','  ','gemini']});
   assert.deepEqual(snapshot.adapters.configured,['gemini']);
 });
+
+test('readiness requires a live worker heartbeat, not only an enabled flag',()=>{
+  const stale=buildReadinessSnapshot({
+    databaseReady:true,workerEnabled:true,workerHeartbeatHealthy:false,
+    queueDepth:0,runningTasks:0,adapters:['gemini']
+  });
+  assert.equal(stale.status,'not_ready');
+  assert.deepEqual(stale.agentRunner,{enabled:true,status:'stale',activeWorkers:0});
+  const healthy=buildReadinessSnapshot({
+    databaseReady:true,workerEnabled:true,workerHeartbeatHealthy:true,
+    queueDepth:0,runningTasks:0,adapters:['gemini']
+  });
+  assert.equal(healthy.status,'ready');
+  assert.deepEqual(healthy.agentRunner,{enabled:true,status:'healthy',activeWorkers:1});
+});
+
+test('readiness remains not ready when a live worker exists but worker execution is disabled',()=>{
+  const snapshot=buildReadinessSnapshot({
+    databaseReady:true,workerEnabled:false,workerHeartbeatHealthy:true,
+    queueDepth:0,runningTasks:0,adapters:['gemini']
+  });
+  assert.equal(snapshot.status,'not_ready');
+  assert.deepEqual(snapshot.agentRunner,{enabled:false,status:'disabled',activeWorkers:1});
+});
