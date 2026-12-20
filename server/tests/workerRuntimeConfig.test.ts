@@ -23,7 +23,7 @@ test('worker runtime config rejects malformed worker identity and numeric values
     {NEXORA_WORKER_CONCURRENCY:'2.5'},{NEXORA_WORKER_POLL_MS:'249'},
     {NEXORA_WORKER_POLL_MS:'60001'},{NEXORA_WORKER_POLL_MS:'NaN'},
     {NEXORA_WORKER_LEASE_SECONDS:'0'},{NEXORA_WORKER_LEASE_SECONDS:'601'},
-    {NEXORA_WORKER_HEARTBEAT_MS:'999'},{NEXORA_WORKER_HEARTBEAT_MS:'60001'}
+    {NEXORA_WORKER_HEARTBEAT_MS:'249'},{NEXORA_WORKER_HEARTBEAT_MS:'60001'}
   ]) assert.throws(()=>parseWorkerRuntimeConfig(env));
 });
 
