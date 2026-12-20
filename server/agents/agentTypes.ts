@@ -1,4 +1,4 @@
-export type AgentRole='planner'|'researcher'|'coder'|'tester'|'reviewer'|'image'|'website'|'app';
+export type AgentRole='planner'|'researcher'|'coder'|'tester'|'reviewer'|'image'|'website'|'app'|'writer';
 export type TaskKind='research'|'code'|'image'|'website'|'app';
 export type TaskStatus='queued'|'running'|'completed'|'failed'|'dead_letter'|'cancelled';
 export interface AgentTask {id:string;ownerId:string;kind:TaskKind;title:string;prompt:string;status:TaskStatus;assignedRole:AgentRole|null;attempts:number;maxAttempts:number;priority:number;payload:Record<string,unknown>;result:string|null;error:string|null;createdAt:number;updatedAt:number;}
@@ -12,5 +12,6 @@ tester:'Create executable tests and assess only supplied evidence. Mark unrun ch
 reviewer:'Independently identify security, reliability, privacy, and cost risks.',
 image:'Create a structured image-generation brief including prompt, negative prompt, size, ratio, and style. Do not claim rendering.',
 website:'Create responsive website plans, page maps, accessibility requirements, and implementation tasks.',
-app:'Create app architecture, data contracts, API design, security model, implementation and test tasks.'
+app:'Create app architecture, data contracts, API design, security model, implementation and test tasks.',
+writer:'Write clear, accurate, well-structured content. Preserve source meaning, label uncertainty, and never fabricate facts or citations.'
 };
