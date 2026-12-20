@@ -13,7 +13,7 @@ Implemented branch-scoped code for:
 4. Multi-platform mock social adapters, receipt validation, rate-limit backoff, post scheduling and social lifecycle audit events.
 5. Agent lifecycle tracking and worker pause/resume/stop control.
 6. Health/readiness snapshot and `/api/ready`, now backed by live PostgreSQL worker leases and recent heartbeats.
-7. PostgreSQL-distributed Auth brute-force protection and AI minute/daily quotas; generic social/task HTTP rate limiting remains process-local. Structured audit redaction.
+7. PostgreSQL-distributed Auth brute-force protection, AI minute/daily quotas, social post limits and autonomous task submission limits. SQLite compatibility mode retains process-local fallback. Structured audit redaction.
 8. Media metadata contracts and offline Play Store metadata validation.
 9. Mock end-to-end workflow for task creation, agent pickup, encrypted token verification, social approval/scheduling and task status update.
 
@@ -100,12 +100,12 @@ npm test
 | Pause / resume | IMPLEMENTED, process-local | Stops new claims; in-flight work is allowed to finish/cancel safely. Pause state is not distributed across replicas. |
 | Health / readiness | PASS | `/api/ready` checks real PostgreSQL worker lease, running state, lease expiry and recent heartbeat; provider configuration is not proof of provider connectivity. |
 | Auth brute-force / AI quota | PASS in PostgreSQL mode | Atomic shared PostgreSQL counters and concurrent Auth middleware test. |
-| Generic social/task rate limiting | PARTIAL | Per-user/agent/platform process-local guard; not a distributed serverless quota. |
+| Generic social/task rate limiting | PASS in PostgreSQL mode | Migration 014 and integration test verify shared atomic limits across two independent middleware instances; SQLite compatibility retains in-process fallback. |
 | Audit redaction | IMPLEMENTED; CI pending | Structured logger redacts secret and PII-like fields; task/OAuth/social events are wired. |
 | Media contracts | IMPLEMENTED; CI pending | Validates resolution, duration, aspect ratio, thumbnail and caption metadata; provider metadata remains source of truth. |
 | Play Store metadata | MOCK/OFFLINE PASS; CI pending | Metadata validator only; no release or publishing performed. |
 | End-to-end workflow | MOCK ONLY; CI pending | Uses fake PostgreSQL adapter and local token encryption; no external OAuth or social API call. |
-| GitHub CI | PASS | Repair CI `50623025246` and Branch Verification `50623025149` both succeeded on commit `2ce3ced8eec9bcdf2b05a518ea67e8d14238f45c`; Repair CI includes complete registered migration rollback. |
+| GitHub CI | PASS | Repair CI `50623405053` and Branch Verification `50623404981` both succeeded on commit `bf262d1b8c91a22580f8833b7ce6c60ec2553f14`; Repair CI includes migrations 001–014 and complete registered migration rollback. |
 | Vercel preview | NOT RUN | No preview deployment or production deployment was initiated in this sprint. |
 
 ## Manual review items
@@ -116,7 +116,7 @@ npm test
 4. Register the Facebook OAuth callback and verify permissions with a test Page; keep credentials in server-side environment variables.
 5. Replace process-local rate limiting with a shared PostgreSQL/Redis limiter before scaling to multiple serverless instances.
 6. Validate live worker heartbeat, restart and lease recovery on a separately hosted persistent staging worker.
-7. Move the remaining generic social/task rate limiter to a shared PostgreSQL limiter before horizontal scaling; inventory and migrate remaining SQLite-dependent stores before retiring SQLite.
+7. Inventory and migrate remaining SQLite-dependent application stores with data-preserving tests before retiring SQLite.
 
 ## Environment variable names (no values)
 
