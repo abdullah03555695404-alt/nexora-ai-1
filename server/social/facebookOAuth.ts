@@ -11,7 +11,7 @@ function credentials(){
  if(encryptionKey.length!==32)throw new Error('FB_TOKEN_ENCRYPTION_KEY_MUST_BE_32_BYTES');
  const base=new URL(redirect);
  if(base.protocol!=='https:'&&base.hostname!=='localhost')throw new Error('PUBLIC_BASE_URL_MUST_USE_HTTPS');
- return {appId,appSecret,pageId,redirectUri:new URL('/api/social/facebook/oauth/callback',base).toString(),encryptionKey};
+ return {appId,appSecret,pageId,graphApiVersion,redirectUri:new URL('/api/social/facebook/oauth/callback',base).toString(),encryptionKey};
 }
 function stateSecret(secret:string){return crypto.createHash('sha256').update('nexora-facebook-oauth-state:'+secret).digest();}
 export function encryptFacebookToken(token:string,key:Buffer){
@@ -80,7 +80,7 @@ export async function completeFacebookOAuth(code:string,state:string){
  longUrl.searchParams.set('client_secret',c.appSecret);longUrl.searchParams.set('fb_exchange_token',short.access_token);
  const long=await graph(longUrl.toString());
  if(typeof long.access_token!=='string')throw new Error('FACEBOOK_LONG_LIVED_TOKEN_EXCHANGE_FAILED');
- const pagesUrl=new URL('https://graph.facebook.com/v27.0/me/accounts');
+ const pagesUrl=new URL(`https://graph.facebook.com/${c.graphApiVersion}/me/accounts`);
  pagesUrl.searchParams.set('fields','id,access_token');pagesUrl.searchParams.set('access_token',long.access_token);
  const pages=await graph(pagesUrl.toString());
  const rows=Array.isArray(pages.data)?pages.data as Array<Record<string,unknown>>:[];
@@ -124,7 +124,7 @@ export async function getStoredFacebookPageToken():Promise<string|null>{
  }catch{return null;}
 }
 export function facebookOAuthUrl(userId:string){
- const c=credentials(),url=new URL('https://www.facebook.com/v27.0/dialog/oauth');
+ const c=credentials(),url=new URL(`https://www.facebook.com/${c.graphApiVersion}/dialog/oauth`);
  url.searchParams.set('client_id',c.appId);url.searchParams.set('redirect_uri',c.redirectUri);
  url.searchParams.set('response_type','code');url.searchParams.set('scope','pages_show_list,pages_read_engagement,pages_manage_posts');
  url.searchParams.set('state',createFacebookOAuthState(userId));return url.toString();
