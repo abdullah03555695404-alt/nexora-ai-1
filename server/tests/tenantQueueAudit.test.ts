@@ -64,6 +64,7 @@ test('tenant lease recovery records retry and dead-letter audit events',async()=
   }:{rows:[],rowCount:1});
   const result=await recoverTenantLeases(pool,tenantId,25);
   assert.deepEqual(result,{recovered:1,deadLettered:1});
+  assert.ok(pool.client.calls.some(x=>x.sql.includes('WITH RECURSIVE blocked_dependents')));
   const audit=pool.client.calls.find(x=>x.sql.includes('INSERT INTO audit_logs'));
   assert.equal(audit?.params[0],tenantId);
   assert.equal(audit?.params[1],'task.lease_expired_dead_letter');
