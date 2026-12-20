@@ -34,7 +34,7 @@ const PROJECT_ARCHITECTURE = [
   { path: 'server/routes/websiteRoutes.ts', role: 'Website Builder SQLite projects, file lock guard, AI architect, ZIP export' },
   { path: 'server/liveVoiceWs.ts', role: 'Origin-checked WebSocket bridge on /api/voice/live with single-use WS ticket auth' },
   { path: 'server/utils/documentParser.ts', role: 'Zero-dependency JSZip DOCX & XLSX text/table parser' },
-  { path: 'server/routes/workspaceRoutes.ts', role: 'Cloud threads/items/settings sync, admin diagnostics, user controls, DB backups' },
+  { path: 'server/routes/workspaceRoutes.ts', role: 'SQLite-backed threads/items/settings for local compatibility; admin diagnostics and DB backups (not durable on Vercel serverless)' },
   { path: 'src/App.tsx', role: 'Main NEXORA AI shell, drawer menu, theme, EN/UR/AR RTL/LTR, state orchestration' },
   { path: 'src/i18n/translations.ts', role: 'Complete English, Urdu (RTL), and Arabic (RTL) dictionary' },
   { path: 'src/hooks/usePWAInstall.ts', role: 'PWA install prompt and online/offline status hooks' },
