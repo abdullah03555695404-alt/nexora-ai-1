@@ -38,7 +38,7 @@ test('media connector falls back to the next provider after a non-retryable prim
  globalThis.fetch=(async(input:RequestInfo|URL)=>{
   const url=String(input);calls.push(url);
   if(url.includes('primary.example'))return new Response(JSON.stringify({error:'not supported'}),{status:400});
-  return new Response(JSON.stringify({data:Buffer.from(bytes).toString('base64'),mimeType:'image/png'}),{status:200,headers:{'content-type':'application/json'}});
+  return new Response(JSON.stringify({data:Buffer.from(bytes).toString('base64'),mimeType:'image/png',metadata:{width:512,height:512}}),{status:200,headers:{'content-type':'application/json'}});
  }) as typeof fetch;
  const artifact=await generateMediaArtifact({
   kind:'image',prompt:'Create a neutral test image',signal:new AbortController().signal,

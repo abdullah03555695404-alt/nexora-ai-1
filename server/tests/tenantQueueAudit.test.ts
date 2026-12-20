@@ -23,7 +23,7 @@ const tenantId='11111111-1111-4111-8111-111111111111';
 const task:QueueTask={id:'task-1',owner_id:'user-1',department:'research',kind:'research',title:'Research',prompt:'prompt',priority:1,attempt:1,max_attempts:3,checkpoint:{}};
 
 test('tenant task claim writes a tenant-scoped audit event',async()=>{
-  const pool=new FakePool(sql=>{
+  const pool=new FakePool((sql,_params)=>{
     if(sql.includes('SELECT max_concurrency'))return {rows:[{max_concurrency:2}],rowCount:1};
     if(sql.includes('SELECT count(*)'))return {rows:[{count:'0'}],rowCount:1};
     if(sql.includes('SELECT id,owner_id'))return {rows:[task],rowCount:1};
