@@ -4,17 +4,16 @@ import {requireAuth,requireAdmin,type AuthedRequest} from '../middleware/auth.ts
 import {
   createTask,dailyCount,listTasks,getTask,eventList,metrics,workerList,dispatch,hrStatus
 } from '../agents/agentHr.ts';
-import {DEFAULT_AGENT_POLICY} from '../agents/agentTypes.ts';
+import {DEFAULT_AGENT_POLICY,isTaskKind} from '../agents/agentTypes.ts';
 
 export const agentRoutes=Router();
-const kinds=new Set(['research','code','image','website','app']);
 agentRoutes.use(requireAuth);
 
 agentRoutes.post('/agents/tasks',async(req:AuthedRequest,res:Response)=>{
   try{
     const owner=req.auth!.user!.id;
     const {kind,title,prompt,payload,priority}=req.body||{};
-    if(!kinds.has(kind)||typeof prompt!=='string'||!prompt.trim()||prompt.length>20000){
+    if(!isTaskKind(kind)||typeof prompt!=='string'||!prompt.trim()||prompt.length>20000){
       res.status(400).json({error:'Valid kind and prompt (1–20000 chars) required.'});
       return;
     }
