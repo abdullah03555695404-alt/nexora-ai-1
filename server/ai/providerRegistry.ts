@@ -612,6 +612,7 @@ async function generateSingleProviderReply(params: {
         model: activeModel,
       };
     } catch (err) {
+      if (params.signal?.aborted) throw err;
       if (isTransientModelError(err)) {
         markModelCooldown(activeModel, isQuotaOrRateError(err) ? 5 * 60_000 : 60_000);
         const altModel = getAlternateGeminiModel(activeModel);
@@ -671,6 +672,9 @@ export async function generateProviderReply(params: {
   turns: ChatTurn[];
   allowFailover?: boolean;
 }): Promise<{ text: string; provider: ProviderId; model: string } & FailoverMeta> {
+  if (params.signal?.aborted) {
+    throw params.signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+  }
   const hasBinaryMedia = params.turns.some((t) => Boolean(t.imageBase64));
   const candidates = buildCandidateProviders({
     requested: params.provider,
@@ -683,6 +687,9 @@ export async function generateProviderReply(params: {
   let lastErr: unknown = new Error('No configured AI provider available.');
 
   for (let i = 0; i < candidates.length; i++) {
+    if (params.signal?.aborted) {
+      throw params.signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+    }
     const candidate = candidates[i];
     const modelForCandidate = candidate === params.provider || params.provider === 'auto' ? params.model : undefined;
     try {
@@ -792,7 +799,14 @@ async function streamSingleProviderReply(params: {
     const activeModel = getActiveGeminiModel(params.model);
     const contents = toGeminiContents(params.turns);
 
+    const throwIfAborted = () => {
+      if (params.signal?.aborted) {
+        throw params.signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+      }
+    };
+
     const consumeStream = async (mdl: string) => {
+      throwIfAborted();
       const stream = await ai.models.generateContentStream({
         model: mdl,
         contents,
@@ -800,12 +814,14 @@ async function streamSingleProviderReply(params: {
       });
       let fullText = '';
       for await (const chunk of stream) {
+        throwIfAborted();
         const piece = chunk.text || '';
         if (piece) {
           fullText += piece;
           params.onChunk(piece);
         }
       }
+      throwIfAborted();
       return fullText;
     };
 
@@ -822,8 +838,10 @@ async function streamSingleProviderReply(params: {
           recordProviderSuccess('gemini', Date.now() - started);
           return { provider: 'gemini', model: altModel, fullText };
         } catch (altErr) {
+          if (params.signal?.aborted) throw altErr;
           if (isTransientModelError(altErr)) {
             await new Promise((r) => setTimeout(r, 700));
+            if (params.signal?.aborted) throw params.signal.reason ?? altErr;
             const fullText = await consumeStream(altModel);
             recordProviderSuccess('gemini', Date.now() - started);
             return { provider: 'gemini', model: altModel, fullText };
@@ -888,6 +906,7 @@ export async function streamProviderReply(params: {
       };
     } catch (err) {
       lastErr = err;
+      if (params.signal?.aborted) throw err;
       if (emitted) {
         // Partial stream already reached client; do not splice two providers cleanly mid-sentence
         throw err;
