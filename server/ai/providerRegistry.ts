@@ -578,7 +578,7 @@ async function generateSingleProviderReply(params: {
           ai.models.generateContent({
             model: altModel,
             contents,
-            config: buildModelConfig(altModel, params.systemInstruction),
+            config: { ...buildModelConfig(altModel, params.systemInstruction), abortSignal: params.signal },
           }),
           22000,
           altModel
@@ -590,7 +590,7 @@ async function generateSingleProviderReply(params: {
             ai.models.generateContent({
               model: altModel,
               contents,
-              config: buildModelConfig(altModel, params.systemInstruction),
+              config: { ...buildModelConfig(altModel, params.systemInstruction), abortSignal: params.signal },
             }),
             22000,
             altModel
@@ -605,7 +605,7 @@ async function generateSingleProviderReply(params: {
         ai.models.generateContent({
           model: activeModel,
           contents,
-          config: buildModelConfig(activeModel, params.systemInstruction),
+          config: { ...buildModelConfig(activeModel, params.systemInstruction), abortSignal: params.signal },
         }),
         22000,
         activeModel
@@ -819,7 +819,7 @@ async function streamSingleProviderReply(params: {
       const stream = await ai.models.generateContentStream({
         model: mdl,
         contents,
-        config: buildModelConfig(mdl, params.systemInstruction),
+        config: { ...buildModelConfig(mdl, params.systemInstruction), abortSignal: params.signal },
       });
       let fullText = '';
       for await (const chunk of stream) {
