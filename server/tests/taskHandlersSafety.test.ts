@@ -9,7 +9,7 @@ test('media task handlers fail closed unless free-tier execution is explicitly c
     const handlers=createTaskHandlers();
     for(const kind of ['image','audio','video']){
       await assert.rejects(()=>handlers[kind]({
-        id:'task-1',kind,prompt:'Make media'
+        id:'task-1',owner_id:'owner-1',department:'media',kind,title:'Media task',prompt:'Make media',priority:0,attempt:0,max_attempts:3,checkpoint:{}
       },{tenantId:'tenant-1',signal:new AbortController().signal}),/MEDIA_FREE_TIER_NOT_CONFIRMED/);
     }
   }finally{
