@@ -54,6 +54,10 @@ test(
       );
       assert.equal(Number(stored.rows[0]?.requests), 10, 'rejected increments must not exceed the configured limit');
 
+      await pool.query(
+        "UPDATE ai_quota_counters SET window_started_at=now()-interval '25 hours' WHERE counter_key=$1",
+        [key]
+      );
       const reset = await pool.query<{ requests: number }>(
         `INSERT INTO ai_quota_counters(counter_key,window_started_at,requests,updated_at)
          VALUES($1,now()-interval '25 hours',1,now())
