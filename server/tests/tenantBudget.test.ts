@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {settleTenantBudget} from '../agents/tenantQueue.ts';
+import {reserveTenantBudget,settleTenantBudget} from '../agents/tenantQueue.ts';
 import type {PgPool,PgClient,PgResult} from '../agents/postgresQueue.ts';
 
 type Call={sql:string;params:unknown[]};
@@ -52,4 +52,19 @@ test('budget settlement uses the reservation task id when caller omits it',async
   const ledger=pool.client.calls.find(call=>call.sql.includes('INSERT INTO spend_ledger'));
   assert.equal(ledger?.params[3],'task-1');
   assert.equal(pool.client.calls.at(-1)?.sql,'COMMIT');
+});
+
+test('budget reservation fails closed on bigint spend counters beyond Number safe precision',async()=>{
+  const pool=new FakePool(sql=>{
+    if(sql.includes('SELECT daily_spend_cap_micros'))return {rows:[{daily_spend_cap_micros:'9007199254740992',daily_token_cap:'9007199254740992'}],rowCount:1};
+    if(sql.includes('SELECT id,state,reserved_cost_micros'))return {rows:[],rowCount:0};
+    if(sql.includes('FROM spend_ledger'))return {rows:[{cost:'9007199254740991',tokens:'0'}],rowCount:1};
+    if(sql.includes('FROM budget_reservations'))return {rows:[{cost:'0',tokens:'0'}],rowCount:1};
+    return {rows:[],rowCount:1};
+  });
+  await assert.rejects(()=>reserveTenantBudget(pool,{
+    tenantId,taskId:'task-2',idempotencyKey:'budget-large-counter',
+    estimatedCostMicros:2,estimatedTokens:1
+  }),/TENANT_DAILY_SPEND_BUDGET_EXCEEDED/);
+  assert.equal(pool.client.calls.some(call=>call.sql.includes('INSERT INTO budget_reservations')),false);
 });
