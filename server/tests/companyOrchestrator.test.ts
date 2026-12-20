@@ -55,6 +55,7 @@ test('orchestrator returns existing run for duplicate idempotency key without pl
 test('orchestrator rejects malformed goals, idempotency keys and plans before persisting tasks',async()=>{
   const pool=new FakePool();
   await assert.rejects(()=>orchestrateCompanyGoal(pool,{tenantId,ownerId:'user-1',goal:'  '},planner),/GOAL_MUST_BE_1_TO_20000_CHARACTERS/);
-  await assert.rejects(()=>orchestrateCompanyGoal(pool,{tenantId,ownerId:'user-1',goal:'valid goal',idempotencyKey:'bad key'},planner),/COMPANY_RUN_IDEMPOTENCY_KEY_INVALID/);\n  await assert.rejects(()=>orchestrateCompanyGoal(pool,{tenantId,ownerId:'user-1',goal:'valid goal'},async()=>({provider:'gemini',model:'test',fullText:'not-json'})),/ORCHESTRATOR_PLAN_INVALID/);
+  await assert.rejects(()=>orchestrateCompanyGoal(pool,{tenantId,ownerId:'user-1',goal:'valid goal',idempotencyKey:'bad key'},planner),/COMPANY_RUN_IDEMPOTENCY_KEY_INVALID/);
+  await assert.rejects(()=>orchestrateCompanyGoal(pool,{tenantId,ownerId:'user-1',goal:'valid goal'},async()=>({provider:'gemini',model:'test',fullText:'not-json'})),/ORCHESTRATOR_PLAN_INVALID/);
   assert.equal(pool.client.calls.some(x=>x.sql.includes('INSERT INTO tasks')),false);
 });
