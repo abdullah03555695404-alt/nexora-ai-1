@@ -1,6 +1,7 @@
 import type {PgPool} from './postgresQueue.ts';
 import type {ToolCandidate} from './contracts.ts';
 import {withTenant} from '../db/postgres/tenant.ts';
+import {isCandidateWithinFreeTierPolicy} from './recruitmentPolicy.ts';
 
 export interface ToolCatalog {
   discover(limit:number):Promise<ToolCandidate[]>;
@@ -63,6 +64,9 @@ export async function recruitTools(
   }
   let verified=0,tested=0,qualified=0,rejected=0,estimatedSpendMicros=0;
   for(const candidate of candidates){
+    if(!isCandidateWithinFreeTierPolicy(candidate,Math.max(0,policy.dailySpendCapMicros))){
+      rejected++;continue;
+    }
     if(!allowedHttps(candidate.apiBaseUrl,policy.allowedHosts)||
        !allowedHttps(candidate.docsUrl,policy.allowedHosts)){
       rejected++;continue;
