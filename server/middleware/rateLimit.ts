@@ -4,6 +4,9 @@ import type {Request,RequestHandler} from 'express';
 export interface RateLimitDecision {allowed:boolean;limit:number;remaining:number;resetAt:number;retryAfterMs:number;}
 export interface RateLimitOptions {limit:number;windowMs:number;now?:()=>number;maxKeys?:number;}
 interface WindowState {timestamps:number[];lastSeen:number;}
+function timestampMs(value:Date|string):number {
+  return value instanceof Date?value.getTime():new Date(value).getTime();
+}
 
 export function createRateLimitGuard(options:RateLimitOptions){
   const {limit,windowMs}=options;
@@ -84,14 +87,14 @@ export function createRateLimitMiddleware(
           let requests:number,windowStartedAt:number;
           if(result.rowCount===1&&result.rows[0]){
             requests=Number(result.rows[0].requests);
-            windowStartedAt=new Date(result.rows[0].window_started_at).getTime();
+            windowStartedAt=timestampMs(result.rows[0].window_started_at);
           }else{
             const current=await pool.query<{requests:number|string;window_started_at:Date|string}>(
               'SELECT requests,window_started_at FROM api_rate_limits WHERE key_hash=$1',[keyHash]
             );
             if(!current.rows[0])throw new Error('RATE_LIMIT_COUNTER_UNAVAILABLE');
             requests=Number(current.rows[0].requests);
-            windowStartedAt=new Date(current.rows[0].window_started_at).getTime();
+            windowStartedAt=timestampMs(current.rows[0].window_started_at);
           }
           const resetAt=windowStartedAt+guard.windowMs;
           const allowed=result.rowCount===1;
