@@ -2,6 +2,8 @@ import { notifyOpsAlert } from '../monitoring/alerts.ts';
 import { Router } from 'express';
 import { getPostgresPool } from '../db/postgres/pool.ts';
 import {buildReadinessSnapshot} from '../monitoring/readiness.ts';
+import {withTenant} from '../db/postgres/tenant.ts';
+import {listTenantIdsForWorker} from '../db/postgres/tenantIdentity.ts';
 
 export const healthRoutes = Router();
 
@@ -51,16 +53,17 @@ healthRoutes.get('/ready', async (_req, res) => {
   const workerEnabled=process.env.NEXORA_WORKER_ENABLED==='true';
   try{
     const pool=await getPostgresPool();
-    const result=await pool.query<{queued:string|number;running:string|number}>(
-      `SELECT COUNT(*) FILTER (WHERE state IN ('queued','retry_wait'))::int AS queued,
-              COUNT(*) FILTER (WHERE state='running')::int AS running
-       FROM tasks`
-    );
-    const snapshot=buildReadinessSnapshot({
-      databaseReady:true,workerEnabled,
-      queueDepth:Number(result.rows[0]?.queued||0),
-      runningTasks:Number(result.rows[0]?.running||0),adapters
-    });
+    const tenantIds=await listTenantIdsForWorker(pool);
+    const counts=await Promise.all(tenantIds.map(tenantId=>withTenant(pool,{tenantId},client=>
+      client.query<{queued:string|number;running:string|number}>(
+        `SELECT COUNT(*) FILTER (WHERE state IN ('queued','retry_wait'))::int AS queued,
+                COUNT(*) FILTER (WHERE state='running')::int AS running
+         FROM tasks WHERE tenant_id=$1`,[tenantId]
+      )
+    )));
+    const queueDepth=counts.reduce((sum,result)=>sum+Number(result.rows[0]?.queued||0),0);
+    const runningTasks=counts.reduce((sum,result)=>sum+Number(result.rows[0]?.running||0),0);
+    const snapshot=buildReadinessSnapshot({databaseReady:true,workerEnabled,queueDepth,runningTasks,adapters});
     res.status(snapshot.status==='ready'?200:503).json(snapshot);
   }catch(error){
     void notifyOpsAlert('readiness_check_failed',error instanceof Error?error.name:'unknown readiness error');
