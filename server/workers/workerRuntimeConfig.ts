@@ -8,7 +8,7 @@ export interface WorkerRuntimeConfig {
 
 function boundedInteger(value:string|undefined,fallback:number,min:number,max:number,name:string):number {
   if(value===undefined||value==='')return fallback;
-  if(!/^\\d+$/.test(value))throw new Error(`${name} must be an integer from ${min} to ${max}.`);
+  if(!/^\d+$/.test(value))throw new Error(`${name} must be an integer from ${min} to ${max}.`);
   const parsed=Number(value);
   if(!Number.isSafeInteger(parsed)||parsed<min||parsed>max)
     throw new Error(`${name} must be an integer from ${min} to ${max}.`);
