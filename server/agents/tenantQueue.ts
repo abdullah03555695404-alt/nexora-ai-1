@@ -2,6 +2,7 @@ import type {PgPool,QueueTask} from './postgresQueue.ts';
 import {withTenant} from '../db/postgres/tenant.ts';
 import {listTenantIdsForWorker} from '../db/postgres/tenantIdentity.ts';
 import {normalizeQueueStatus,type QueueStatus} from './queueStatus.ts';
+import {sanitizeQueueError} from './queueRetryPolicy.ts';
 
 export interface BudgetRequest {
   tenantId:string;taskId?:string|null;idempotencyKey:string;
@@ -123,6 +124,7 @@ export async function claimTenantTask(
       [workerId,Math.max(15,Math.min(600,leaseSeconds)),tenantId,task.id]
     );
     if(updated.rowCount!==1)throw new Error('ATOMIC_CLAIM_LOST');
+    await client.query("INSERT INTO audit_logs(tenant_id,actor,event,entity_type,entity_id,details) VALUES($1,$2,'task.claimed','task',$3,$4::jsonb)",[tenantId,workerId,task.id,JSON.stringify({attempt:task.attempt+1})]);
     return {...task,state:normalizeQueueStatus('running'),attempt:task.attempt+1};
   });
 }
@@ -151,6 +153,8 @@ export async function completeTenantTask(
        WHERE r.tenant_id=$1 AND r.id=(SELECT company_run_id FROM company_agent_runs WHERE tenant_id=$1 AND task_id=$2 LIMIT 1)`,
       [tenantId,taskId]
     );
+    await client.query("INSERT INTO audit_logs(tenant_id,actor,event,entity_type,entity_id,details) VALUES($1,$2,'task.succeeded','task',$3,$4::jsonb)",
+      [tenantId,workerId,taskId,JSON.stringify({provider:typeof result.provider==='string'?result.provider:undefined,model:typeof result.model==='string'?result.model:undefined})]);
   });
 }
 
@@ -160,16 +164,17 @@ export async function failTenantTask(
   return withTenant(pool,{tenantId},async client=>{
     const dead=task.attempt>=task.max_attempts;
     const delayMs=Math.min(6*60*60_000,1000*2**Math.max(0,task.attempt-1));
+    const safeError=sanitizeQueueError(error);
     const updated=await client.query(
       "UPDATE tasks SET state=$1,available_at=CASE WHEN $1='retry_wait' THEN now()+($2*interval '1 millisecond') ELSE now() END,last_error=$3,lease_owner=NULL,lease_until=NULL,updated_at=now() WHERE tenant_id=$4 AND id=$5 AND lease_owner=$6 AND state='running' AND lease_until>now()",
-      [dead?'dead_letter':'retry_wait',delayMs,error.slice(0,2000),tenantId,task.id,workerId]
+      [dead?'dead_letter':'retry_wait',delayMs,safeError,tenantId,task.id,workerId]
     );
     if(updated.rowCount!==1)throw new Error('LEASE_LOST');
     await client.query(
       `UPDATE company_agent_runs SET status=CASE WHEN $1 THEN 'dead_letter' ELSE 'retry_wait' END,
        attempt=$2,error=$3,finished_at=CASE WHEN $1 THEN now() ELSE NULL END
        WHERE tenant_id=$4 AND task_id=$5`,
-      [dead,task.attempt,error.slice(0,2000),tenantId,task.id]
+      [dead,task.attempt,safeError,tenantId,task.id]
     );
     await client.query(
       `UPDATE company_runs SET status=CASE WHEN $1 THEN 'failed' ELSE 'running' END,updated_at=now()
@@ -179,9 +184,11 @@ export async function failTenantTask(
     if(dead){
       await client.query(
         "INSERT INTO dead_letter_queue(tenant_id,task_id,attempts,error) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,task_id) DO UPDATE SET attempts=EXCLUDED.attempts,error=EXCLUDED.error,failed_at=now()",
-        [tenantId,task.id,task.attempt,error.slice(0,2000)]
+        [tenantId,task.id,task.attempt,safeError]
       );
     }
+    await client.query("INSERT INTO audit_logs(tenant_id,actor,event,entity_type,entity_id,details) VALUES($1,$2,$3,'task',$4,$5::jsonb)",
+      [tenantId,workerId,dead?'task.dead_letter':'task.retry_scheduled',task.id,JSON.stringify({attempt:task.attempt,delayMs,error:safeError})]);
   });
 }
 
@@ -229,7 +236,7 @@ export async function recordProviderOutcome(
            state=CASE WHEN provider_circuit_breakers.state='half_open' OR provider_circuit_breakers.failure_count+1>=5 THEN 'open' ELSE provider_circuit_breakers.state END,
            opened_until=CASE WHEN provider_circuit_breakers.state='half_open' OR provider_circuit_breakers.failure_count+1>=5 THEN now()+interval '60 seconds' ELSE provider_circuit_breakers.opened_until END,
            last_error=EXCLUDED.last_error,updated_at=now()`,
-        [tenantId,provider,(error||'provider failure').slice(0,1000)]
+        [tenantId,provider,sanitizeQueueError(error||'provider failure')]
       );
     }
   });
