@@ -7,7 +7,7 @@ export interface PublishRetryOptions {maxAttempts?:number;baseDelayMs?:number;ma
 const HOSTS:Record<PublishingPlatform,string>={youtube:'www.youtube.com',tiktok:'www.tiktok.com',instagram:'www.instagram.com',facebook:'www.facebook.com',x:'x.com'};
 const PLATFORMS=Object.keys(HOSTS) as PublishingPlatform[];
 function abortIfNeeded(signal?:AbortSignal):void {if(signal?.aborted)throw new Error('SOCIAL_PUBLISH_ABORTED');}
-function defaultSleep(milliseconds:number,signal?:AbortSignal):Promise<void>{return new Promise((resolve,reject)=>{abortIfNeeded(signal);const timer=setTimeout(()=>{signal?.removeEventListener('abort',onAbort);resolve();},milliseconds);const onAbort=()=>{clearTimeout(timer);signal?.removeEventListener('abort',onAbort);reject(new Error('SOCIAL_PUBLISH_ABORTED'));};signal?.addEventListener('abort',onAbort,{once:true});});}
+function defaultSleep(milliseconds:number,signal?:AbortSignal):Promise<void>{return new Promise((resolve,reject)=>{abortIfNeeded(signal);const timer=setTimeout(()=>{signal?.removeEventListener('abort',onAbort);resolve();},milliseconds);const onAbort=()=>{clearTimeout(timer);signal?.removeEventListener('abort',onAbort);reject(new Error('SOCIAL_PUBLISH_ABORTED'));};signal?.addEventListener('abort',onAbort,{once:true});if(signal?.aborted)onAbort();});}
 
 export function createMockSocialAdapters():Record<PublishingPlatform,SocialAdapter>{
   return Object.fromEntries(PLATFORMS.map(platform=>{
