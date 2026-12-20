@@ -81,16 +81,21 @@ export async function orchestrateCompanyGoal(pool:PgPool,input:{
       [input.tenantId,input.ownerId,goal,'queued',JSON.stringify(plan),idempotencyKey]
     );
     const runId=run.rows[0].id;
+    const taskIds:string[]=[];
     for(const [index,item] of plan.entries()){
+      const dependsOnTaskIds=item.dependsOn.map(dependencyIndex=>taskIds[dependencyIndex]);
       const task=await client.query<{id:string}>(
         `INSERT INTO tasks(tenant_id,owner_id,department,kind,title,prompt,priority,max_attempts,idempotency_key,checkpoint)
          VALUES($1,$2,$3,$4,$5,$6,$7,3,$8,$9::jsonb) RETURNING id`,
         [input.tenantId,input.ownerId,item.specialist,item.kind,item.title,item.prompt,
-         Math.max(0,100-index),`company:${runId}:${index}`,JSON.stringify({companyRunId:runId,dependsOn:item.dependsOn})]
+         Math.max(0,100-index),`company:${runId}:${index}`,JSON.stringify({companyRunId:runId,dependsOnTaskIds})]
       );
+      const taskId=task.rows[0]?.id;
+      if(!taskId)throw new Error('COMPANY_TASK_CREATE_FAILED');
+      taskIds.push(taskId);
       await client.query(
         'INSERT INTO company_agent_runs(tenant_id,company_run_id,task_id,agent_key,input) VALUES($1,$2,$3,$4,$5::jsonb)',
-        [input.tenantId,runId,task.rows[0].id,item.specialist,JSON.stringify({kind:item.kind,title:item.title,dependsOn:item.dependsOn})]
+        [input.tenantId,runId,taskId,item.specialist,JSON.stringify({kind:item.kind,title:item.title,dependsOnTaskIds})]
       );
     }
     return {runId,status:'queued',plan,created:true,provider:planReply.provider,model:planReply.model};
