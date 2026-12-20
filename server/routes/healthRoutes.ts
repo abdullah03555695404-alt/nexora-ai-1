@@ -56,15 +56,18 @@ healthRoutes.get('/ready', async (_req, res) => {
   try{
     const pool=await getPostgresPool();
     const tenantIds=await listTenantIdsForWorker(pool);
-    const counts=await Promise.all(tenantIds.map(tenantId=>withTenant(pool,{tenantId},client=>
-      client.query<{queued:string|number;running:string|number}>(
-        `SELECT COUNT(*) FILTER (WHERE state IN ('queued','retry_wait'))::int AS queued,
-                COUNT(*) FILTER (WHERE state='running')::int AS running
-         FROM tasks WHERE tenant_id=$1`,[tenantId]
-      )
-    )));
-    const queueDepth=counts.reduce((sum,result)=>sum+Number(result.rows[0]?.queued||0),0);
-    const runningTasks=counts.reduce((sum,result)=>sum+Number(result.rows[0]?.running||0),0);
+    let queueDepth=0,runningTasks=0;
+    for(const tenantId of tenantIds){
+      const result=await withTenant(pool,{tenantId},client=>
+        client.query<{queued:string|number;running:string|number}>(
+          `SELECT COUNT(*) FILTER (WHERE state IN ('queued','retry_wait'))::int AS queued,
+                  COUNT(*) FILTER (WHERE state='running')::int AS running
+           FROM tasks WHERE tenant_id=$1`,[tenantId]
+        )
+      );
+      queueDepth+=Number(result.rows[0]?.queued||0);
+      runningTasks+=Number(result.rows[0]?.running||0);
+    }
     const snapshot=buildReadinessSnapshot({databaseReady:true,workerEnabled,queueDepth,runningTasks,adapters});
     res.status(snapshot.status==='ready'?200:503).json(snapshot);
   }catch(error){
