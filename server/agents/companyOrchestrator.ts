@@ -36,13 +36,9 @@ function parsePlan(raw:string):PlannedSpecialistTask[]{
   });
 }
 
-export async function orchestrateCompanyGoal(pool:PgPool,input:{
-  tenantId:string;ownerId:string;goal:string;idempotencyKey?:string;
-}){
-  const goal=input.goal.trim();
-  if(!goal||goal.length>20000)throw new Error('GOAL_MUST_BE_1_TO_20000_CHARACTERS');
-  const idempotencyKey=input.idempotencyKey?.trim()||randomUUID();
-  const planReply=await streamProviderReply({
+export type CompanyGoalPlanner=(goal:string)=>Promise<{fullText:string;provider:string;model:string}>;
+const defaultCompanyGoalPlanner:CompanyGoalPlanner=async goal=>{
+  const reply=await streamProviderReply({
     provider:'gemini',allowFailover:false,
     systemInstruction:[
       'You are NEXORA AI company orchestrator.',
@@ -53,6 +49,23 @@ export async function orchestrateCompanyGoal(pool:PgPool,input:{
     ].join(' '),
     turns:[{role:'user',text:goal}],onChunk:()=>{}
   });
+  return {fullText:reply.fullText,provider:reply.provider,model:reply.model};
+};
+export async function orchestrateCompanyGoal(pool:PgPool,input:{
+  tenantId:string;ownerId:string;goal:string;idempotencyKey?:string;
+},planner:CompanyGoalPlanner=defaultCompanyGoalPlanner){
+  const goal=input.goal.trim();
+  if(!goal||goal.length>20000)throw new Error('GOAL_MUST_BE_1_TO_20000_CHARACTERS');
+  const idempotencyKey=input.idempotencyKey?.trim()||randomUUID();
+  const existing=await withTenant(pool,{tenantId:input.tenantId},async client=>{
+    const result=await client.query<{id:string;status:string;plan:unknown}>(
+      'SELECT id,status,plan FROM company_runs WHERE tenant_id=$1 AND idempotency_key=$2',
+      [input.tenantId,idempotencyKey]
+    );
+    return result.rows[0]||null;
+  });
+  if(existing)return {runId:existing.id,status:existing.status,plan:existing.plan,created:false};
+  const planReply=await planner(goal);
   const plan=parsePlan(planReply.fullText);
   return withTenant(pool,{tenantId:input.tenantId},async client=>{
     const existing=await client.query<{id:string;status:string;plan:unknown}>(

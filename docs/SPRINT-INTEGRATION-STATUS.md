@@ -13,6 +13,7 @@ Set values only in the secret manager for the intended environment; never commit
 - `ANTHROPIC_API_KEY`
 - `DATABASE_URL` (PostgreSQL)
 - `NEXORA_WORKER_ENABLED=true` and `NEXORA_WORKER_ID` on a persistent worker host
+- `NEXORA_PUBLIC_URL` (HTTPS public origin used for social post approval links)
 - `FB_APP_ID`, `FB_APP_SECRET`, `FB_PAGE_ID`, `FB_TOKEN_ENCRYPTION_KEY`, `PUBLIC_BASE_URL`, `FB_GRAPH_API_VERSION`
 
 Do not enable paid services or add billing details without explicit owner approval. OpenAI and Anthropic credentials may incur charges; keep them unset unless explicitly authorized.
