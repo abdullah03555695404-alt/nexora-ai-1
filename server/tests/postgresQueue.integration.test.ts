@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {enqueue,claim,checkpoint,complete,fail,type PgPool,PgClient,PgResult} from '../agents/postgresQueue.ts';
+import {enqueue,claim,checkpoint,complete,fail,type PgPool,type PgClient,type PgResult} from '../agents/postgresQueue.ts';
 
 type Call={sql:string;params:unknown[]};
 class FakeClient implements PgClient {
@@ -16,13 +16,13 @@ class FakeClient implements PgClient {
 class FakePool implements PgPool {
   calls:Call[]=[];
   client:FakeClient;
-  constructor(responder?:(sql:string,params:unknown[])=>PgResult|Promise<PgResult>){
+  constructor(private responder:(sql:string,params:unknown[])=>PgResult|Promise<PgResult> =()=>({rows:[],rowCount:1})){
     this.client=new FakeClient(responder);
   }
   async connect(){return this.client;}
   async query<T=Record<string,unknown>>(sql:string,params:unknown[]=[]):Promise<PgResult<T>>{
     this.calls.push({sql,params});
-    return {rows:[],rowCount:1} as PgResult<T>;
+    return await this.responder(sql,params) as PgResult<T>;
   }
 }
 const TENANT='11111111-1111-4111-8111-111111111111';
