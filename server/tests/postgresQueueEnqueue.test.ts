@@ -33,7 +33,10 @@ test('enqueue rejects malformed required strings and identifiers before connecti
   const pool=new QueuePool();
   await assert.rejects(()=>enqueue(pool,{...valid,tenantId:'not-a-uuid'}),/INVALID_TENANT_ID/);
   await assert.rejects(()=>enqueue(pool,{...valid,ownerId:'   '}),/TASK_INPUT_INVALID/);
-  await assert.rejects(()=>enqueue(pool,{...valid,department:''}),/TASK_INPUT_INVALID/);\n  await assert.rejects(()=>enqueue(pool,{...valid,department:undefined as unknown as string}),/TASK_INPUT_INVALID/);\n  await assert.rejects(()=>enqueue(pool,{...valid,kind:undefined as unknown as string}),/TASK_INPUT_INVALID/);\n  await assert.rejects(()=>enqueue(pool,{...valid,idempotencyKey:undefined as unknown as string}),/TASK_INPUT_INVALID/);
+  await assert.rejects(()=>enqueue(pool,{...valid,department:''}),/TASK_INPUT_INVALID/);
+  await assert.rejects(()=>enqueue(pool,{...valid,department:undefined as unknown as string}),/TASK_INPUT_INVALID/);
+  await assert.rejects(()=>enqueue(pool,{...valid,kind:undefined as unknown as string}),/TASK_INPUT_INVALID/);
+  await assert.rejects(()=>enqueue(pool,{...valid,idempotencyKey:undefined as unknown as string}),/TASK_INPUT_INVALID/);
   await assert.rejects(()=>enqueue(pool,{...valid,kind:'x'.repeat(65)}),/TASK_INPUT_INVALID/);
   await assert.rejects(()=>enqueue(pool,{...valid,title:'x'.repeat(241)}),/TASK_INPUT_INVALID/);
   await assert.rejects(()=>enqueue(pool,{...valid,prompt:'x'.repeat(50001)}),/TASK_INPUT_INVALID/);
