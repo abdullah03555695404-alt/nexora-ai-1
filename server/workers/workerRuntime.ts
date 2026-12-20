@@ -93,6 +93,12 @@ export async function startFairTenantWorker(
 ):Promise<WorkerRuntimeHandle>{
   const workerId=options.workerId.trim();
   if(!workerId||workerId.length>128)throw new Error('Worker id must be 1..128 characters.');
+  const leaseSeconds=options.leaseSeconds??120;
+  const heartbeatMs=options.heartbeatMs??30000;
+  if(!Number.isSafeInteger(leaseSeconds)||leaseSeconds<15||leaseSeconds>600)
+    throw new Error('NEXORA_WORKER_LEASE_SECONDS must be an integer from 15 to 600.');
+  if(!Number.isSafeInteger(heartbeatMs)||heartbeatMs<250||heartbeatMs>60000||heartbeatMs>=leaseSeconds*1000)
+    throw new Error('NEXORA_WORKER_HEARTBEAT_MS must be 250..60000 and shorter than the lease.');
   const controller=new AbortController();
   const control=createAgentControl();
   let tenantIds=await listTenantIdsForWorker(pool);
@@ -100,10 +106,10 @@ export async function startFairTenantWorker(
     await withTenant(pool,{tenantId},async client=>{
       await client.query(
         `INSERT INTO worker_leases(tenant_id,worker_id,state,heartbeat_at,lease_until,metadata)
-         VALUES($1,$2,'running',now(),now()+interval '2 minutes',$3::jsonb)
+         VALUES($1,$2,'running',now(),now()+($3 * interval '1 second'),$4::jsonb)
          ON CONFLICT(tenant_id,worker_id) DO UPDATE SET state='running',
-         heartbeat_at=now(),lease_until=now()+interval '2 minutes',metadata=EXCLUDED.metadata`,
-        [tenantId,workerId,JSON.stringify({pid:process.pid,mode:'fair-tenant-worker'})]
+         heartbeat_at=now(),lease_until=now()+($3 * interval '1 second'),metadata=EXCLUDED.metadata`,
+        [tenantId,workerId,leaseSeconds,JSON.stringify({pid:process.pid,mode:'fair-tenant-worker'})]
       );
     });
   }
@@ -113,14 +119,14 @@ export async function startFairTenantWorker(
       for(const tenantId of tenantIds){
         await withTenant(pool,{tenantId},client=>client.query(
         `INSERT INTO worker_leases(tenant_id,worker_id,state,heartbeat_at,lease_until,metadata)
-         VALUES($1,$2,'running',now(),now()+interval '2 minutes','{}'::jsonb)
+         VALUES($1,$2,'running',now(),now()+($3 * interval '1 second'),'{}'::jsonb)
          ON CONFLICT(tenant_id,worker_id) DO UPDATE SET
-           heartbeat_at=now(),lease_until=now()+interval '2 minutes',state='running'`,
-        [tenantId,workerId]
+           heartbeat_at=now(),lease_until=now()+($3 * interval '1 second'),state='running'`,
+        [tenantId,workerId,leaseSeconds]
         ));
       }
     })().catch(()=>{process.stderr.write('[tenant-worker] heartbeat failed\\n');void notifyOpsAlert('tenant_worker_heartbeat_error','database_unavailable');});
-  },30000);
+  },heartbeatMs);
   const running=runFairWorker(pool,handlers,options,controller.signal,control).finally(async()=>{
     clearInterval(heartbeat);
     for(const tenantId of tenantIds){
