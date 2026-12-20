@@ -26,7 +26,7 @@ test('tenant task claim writes a tenant-scoped audit event',async()=>{
   const pool=new FakePool((sql,_params)=>{
     if(sql.includes('SELECT max_concurrency'))return {rows:[{max_concurrency:2}],rowCount:1};
     if(sql.includes('SELECT count(*)'))return {rows:[{count:'0'}],rowCount:1};
-    if(sql.includes('SELECT id,owner_id'))return {rows:[task],rowCount:1};
+    if(sql.includes('SELECT id,owner_id'))return {rows:[task as unknown as Record<string,unknown>],rowCount:1};
     return {rows:[],rowCount:1};
   });
   const claimed=await claimTenantTask(pool,tenantId,'worker-1',60);
