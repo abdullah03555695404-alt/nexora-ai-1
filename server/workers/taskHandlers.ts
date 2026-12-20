@@ -77,6 +77,8 @@ export function createTaskHandlers():TaskHandlers{
   };
   const mediaHandler=(kind:MediaKind)=>async(task:any,context:any)=>{
     if(!context.tenantId)throw new Error('TENANT_CONTEXT_REQUIRED');
+    if(process.env.NEXORA_MEDIA_FREE_TIER_CONFIRMED!=='true')
+      throw new Error('MEDIA_FREE_TIER_NOT_CONFIRMED; provider execution is disabled to prevent unapproved charges.');
     const artifact=await generateMediaArtifact({
       kind,prompt:String(task.prompt||''),store:createHttpMediaStore(),signal:context.signal
     });
