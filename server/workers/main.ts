@@ -19,7 +19,7 @@ if(process.env.NEXORA_WORKER_ENABLED!=='true'){
   });
   const workerConfig=parseWorkerRuntimeConfig({
     ...process.env,
-    NEXORA_WORKER_ID:process.env.NEXORA_WORKER_ID||`nexora-worker-${process.pid}`
+    NEXORA_WORKER_ID:process.env.NEXORA_WORKER_ID??`nexora-worker-${process.pid}`
   });
   const pool=await getPostgresPool();
   const socialController=new AbortController();
