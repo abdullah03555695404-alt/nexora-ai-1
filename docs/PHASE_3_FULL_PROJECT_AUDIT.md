@@ -8,7 +8,7 @@
 
 ## Executive result
 
-**Source audit: completed. CI verification: pending until the audit branch workflows finish. Production readiness: BLOCKED.**
+**Source audit: completed. CI verification: PASS. Production readiness: BLOCKED.**
 
 The repository contains a substantial React/Vite frontend, Express API, PostgreSQL multi-tenant task/queue backend, SQLite compatibility storage, specialist agents, media tools, social adapters, PWA configuration and automated tests. The audit found and corrected a task API contract defect that prevented two specialist agent kinds from being submitted through the public task API.
 
@@ -77,7 +77,7 @@ Image/video/background-removal adapters are marked as requiring provider keys an
 ## Verification boundary
 
 - Source changes are isolated to this audit branch and proposed as a draft PR only.
-- CI verification: pending until the audit commit's Repair CI and Branch Verification workflows finish.
+- CI verification: **PASS** — Repair CI run `50617380570` and Branch Verification (No Deploy) run `50617380704`, both on commit `0ecf498687129b7ef95e8b80db81f95d2d464826`.
 - Production deployment: **NOT RUN**.
 - Production database migration: **NOT RUN**.
 - Live worker execution: **NOT RUN / BLOCKED**.
