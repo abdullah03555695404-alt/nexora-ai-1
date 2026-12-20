@@ -128,10 +128,40 @@ authRoutes.post('/claim-admin',rateLimitAuth,postgresRoute(async(req,res)=>{
   if(!updated){res.status(404).json({error:'User account not found.'});return;}
   res.json({ok:true,mode:env.adminPasscode?'verified-env':'verified-or-first-run',user:publicAuthUser(updated),limits:getRateLimits('admin',updated.daily_limit_override)});
 }));
-authRoutes.post('/google',rateLimitAuth,postgresRoute(async(_req,res)=>{
-  // The legacy endpoint trusts client-supplied email/googleId. Do not preserve
-  // that account-takeover risk during PostgreSQL cutover.
-  res.status(501).json({error:'Google sign-in requires server-side credential verification and is not enabled in PostgreSQL mode.'});
+authRoutes.post('/google',rateLimitAuth,postgresRoute(async(req,res)=>{
+  const idToken=(req.body as Record<string,unknown>).idToken;
+  if(typeof idToken!=='string'||!idToken){res.status(400).json({error:'A Google ID token is required.'});return;}
+  if(!env.googleClientId){res.status(503).json({error:'Google sign-in is not configured on the server.'});return;}
+  const {verifyGoogleIdToken}=await import('../auth/googleIdentity.ts');
+  const identity=await verifyGoogleIdToken(idToken,env.googleClientId);
+  const {repository}=await postgresAuthRepository();
+  let user=await repository.findUserByEmail(identity.email);
+  let session:{token:string;expiresAt:Date};
+  if(user){
+    if(user.status!=='active'){res.status(403).json({error:'This account has been disabled by an administrator.'});return;}
+    session=await repository.createSession(user.id);
+  }else{
+    const {normalizeEmail,normalizeDisplayName}=await import('../security/inputValidation.ts');
+    const email=normalizeEmail(identity.email),name=normalizeDisplayName(identity.name);
+    if(!email.ok||!name.ok){res.status(400).json({error:'Google account profile is invalid.'});return;}
+    const {hashPassword}=await import('../db/postgres/authRepository.ts');
+    const generatedPassword=crypto.randomBytes(48).toString('base64url');
+    try{
+      const created=await repository.createUserWithSession({
+        id:crypto.randomUUID(),email:email.value,name:name.value,
+        passwordHash:hashPassword(generatedPassword)
+      });
+      user=created.user;
+      session={token:created.session.token,expiresAt:created.session.expiresAt};
+    }catch(error){
+      const code=error&&typeof error==='object'&&'code' in error?String((error as {code?:unknown}).code):'';
+      if(code!=='23505')throw error;
+      user=await repository.findUserByEmail(email.value);
+      if(!user||user.status!=='active'){res.status(409).json({error:'Google account could not be linked safely.'});return;}
+      session=await repository.createSession(user.id);
+    }
+  }
+  postgresSessionResponse(req,res,session,user);
 }));
 
 function safeCompareText(a: string, b: string): boolean {
