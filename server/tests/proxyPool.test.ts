@@ -63,9 +63,11 @@ test("recovers a proxy when its cooldown expires", () => {
 
 test("throws ALL_PROXIES_UNAVAILABLE when no proxy can be selected", () => {
   const manager = pool(2);
-  manager.recordFailure("p1", 1);
-  manager.recordFailure("p2", 1);
-  assert.throws(() => manager.pickNext(2), ALL_PROXIES_UNAVAILABLE);
+  for (let i = 0; i < 3; i += 1) {
+    manager.recordFailure("p1", 1 + i);
+    manager.recordFailure("p2", 1 + i);
+  }
+  assert.throws(() => manager.pickNext(4), ALL_PROXIES_UNAVAILABLE);
 });
 
 test("success resets failure and cooldown state", () => {
