@@ -17,7 +17,7 @@ export function readFacebookOAuthConfig(env:Record<string,string|undefined>):Fac
 
   if(!appId||!appSecret||!pageId||!publicBaseUrl||!encodedKey)
     throw new Error('FACEBOOK_OAUTH_CONFIGURATION_MISSING');
-  if(!/^v[0-9]{1,2}\\.0$/.test(graphApiVersion))
+  if(!/^v[0-9]{1,2}\.0$/.test(graphApiVersion))
     throw new Error('FACEBOOK_GRAPH_API_VERSION_INVALID');
 
   let encryptionKey:Buffer;
