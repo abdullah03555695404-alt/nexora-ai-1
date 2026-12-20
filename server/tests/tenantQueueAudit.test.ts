@@ -66,3 +66,10 @@ test('tenant lease recovery records retry and dead-letter audit events',async()=
   assert.equal(audit?.params[0],tenantId);
   assert.equal(audit?.params[2],'task.lease_expired_dead_letter');
 });
+
+test('tenant queue rejects invalid worker lease durations and recovery limits',async()=>{
+  const pool=new FakePool();
+  await assert.rejects(()=>claimTenantTask(pool,tenantId,'worker-1',Number.NaN),/WORKER_LEASE_INVALID/);
+  await assert.rejects(()=>recoverTenantLeases(pool,tenantId,Number.NaN),/QUEUE_RECOVERY_LIMIT_INVALID/);
+  assert.equal(pool.client.calls.length,0);
+});
