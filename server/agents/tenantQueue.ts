@@ -2,7 +2,7 @@ import type {PgPool,QueueTask} from './postgresQueue.ts';
 import {withTenant} from '../db/postgres/tenant.ts';
 import {listTenantIdsForWorker} from '../db/postgres/tenantIdentity.ts';
 import {normalizeQueueStatus,type QueueStatus} from './queueStatus.ts';
-import {sanitizeQueueError} from './queueRetryPolicy.ts';
+import {calculateRetryDelayMs,sanitizeQueueError,shouldDeadLetter} from './queueRetryPolicy.ts';
 
 export interface BudgetRequest {
   tenantId:string;taskId?:string|null;idempotencyKey:string;
@@ -224,8 +224,8 @@ export async function failTenantTask(
   pool:PgPool,tenantId:string,task:QueueTask,workerId:string,error:string
 ){
   return withTenant(pool,{tenantId},async client=>{
-    const dead=task.attempt>=task.max_attempts;
-    const delayMs=Math.min(6*60*60_000,1000*2**Math.max(0,task.attempt-1));
+    const dead=shouldDeadLetter(task.attempt,task.max_attempts);
+    const delayMs=calculateRetryDelayMs(task.attempt,Math.floor(Math.random()*1000));
     const safeError=sanitizeQueueError(error);
     const updated=await client.query(
       "UPDATE tasks SET state=$1,available_at=CASE WHEN $1='retry_wait' THEN now()+($2*interval '1 millisecond') ELSE now() END,last_error=$3,lease_owner=NULL,lease_until=NULL,updated_at=now() WHERE tenant_id=$4 AND id=$5 AND lease_owner=$6 AND state='running' AND lease_until>now()",
