@@ -28,5 +28,5 @@ test('readiness reports missing adapters and database outage',()=>{
 test('readiness rejects invalid queue counters and filters invalid adapter names',()=>{
   assert.throws(()=>buildReadinessSnapshot({databaseReady:true,workerEnabled:true,queueDepth:-1,runningTasks:0,adapters:[]}),/READINESS_INPUT_INVALID/);
   const snapshot=buildReadinessSnapshot({databaseReady:true,workerEnabled:true,queueDepth:0,runningTasks:0,adapters:['','  ','gemini']});
-  assert.deepEqual(snapshot.adapters.available,['gemini']);
+  assert.deepEqual(snapshot.adapters.configured,['gemini']);
 });
