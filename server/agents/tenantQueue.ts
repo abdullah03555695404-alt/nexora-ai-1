@@ -81,13 +81,15 @@ export async function settleTenantBudget(pool:PgPool,input:{
       [input.tenantId,input.idempotencyKey]
     );
     if(reservation.rowCount!==1)throw new Error('BUDGET_RESERVATION_NOT_FOUND_OR_ALREADY_SETTLED');
-    await client.query(
+    const ledger=await client.query(
       `INSERT INTO spend_ledger(tenant_id,provider,model,task_id,idempotency_key,tokens_in,tokens_out,cost_micros,status)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'settled')
-       ON CONFLICT(tenant_id,idempotency_key) DO NOTHING`,
+       ON CONFLICT(tenant_id,idempotency_key) DO NOTHING
+       RETURNING id`,
       [input.tenantId,input.provider,input.model,input.taskId||null,input.idempotencyKey,
-       Math.max(0,input.tokensIn),Math.max(0,input.tokensOut),Math.max(0,input.costMicros)]
+       input.tokensIn,input.tokensOut,input.costMicros]
     );
+    if(ledger.rowCount!==1)throw new Error('BUDGET_LEDGER_IDEMPOTENCY_CONFLICT');
   });
 }
 
