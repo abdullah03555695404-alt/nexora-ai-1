@@ -16,7 +16,7 @@ function boundedInteger(value:string|undefined,fallback:number,min:number,max:nu
 }
 
 export function parseWorkerRuntimeConfig(env:Record<string,string|undefined>):WorkerRuntimeConfig {
-  const workerId=(env.NEXORA_WORKER_ID||'nexora-worker').trim();
+  const workerId=(env.NEXORA_WORKER_ID??'nexora-worker').trim();
   if(!workerId||workerId.length>128)throw new Error('NEXORA_WORKER_ID must contain 1 to 128 characters.');
   const concurrency=boundedInteger(env.NEXORA_WORKER_CONCURRENCY,2,1,16,'NEXORA_WORKER_CONCURRENCY');
   const pollMs=boundedInteger(env.NEXORA_WORKER_POLL_MS,2000,250,60000,'NEXORA_WORKER_POLL_MS');
