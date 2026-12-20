@@ -77,6 +77,8 @@ npm start          # Start the Express server via tsx on port 3000
 - `builder_projects`, `website_projects`
 - `media_generations`, `usage_logs`
 
+For durable multi-tenant tasks, distributed rate limits/quotas, Facebook OAuth token storage, social queues, worker leases, and audit history, configure PostgreSQL and run `npm run migrate:postgres`. See `DEPLOYMENT.md` before enabling a persistent worker.
+
 ---
 
 ## 6. Key REST & WebSocket Endpoints
