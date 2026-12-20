@@ -115,18 +115,27 @@ export class ProxyPoolManager {
     this.validateTimestamp(now);
 
     const proxy = this.getProxy(id);
-    proxy.failCount += 1;
+    const nextFailCount = proxy.failCount + 1;
 
-    if (proxy.failCount >= this.config.maxFailuresBeforeCooldown) {
+    if (!Number.isSafeInteger(nextFailCount)) {
+      throw new RangeError("INVALID_FAILURE_COUNT");
+    }
+
+    if (nextFailCount >= this.config.maxFailuresBeforeCooldown) {
       const cooldownUntil = now + this.config.cooldownMs;
 
       if (!Number.isSafeInteger(cooldownUntil)) {
         throw new RangeError("INVALID_COOLDOWN_TIMESTAMP");
       }
 
+      // Validate every derived value before mutating shared pool state.
+      proxy.failCount = nextFailCount;
       proxy.isHealthy = false;
       proxy.cooldownUntil = cooldownUntil;
+      return;
     }
+
+    proxy.failCount = nextFailCount;
   }
 
   getSnapshot(): ProxyEndpoint[] {
