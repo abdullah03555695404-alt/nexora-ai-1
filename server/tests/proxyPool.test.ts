@@ -108,7 +108,7 @@ test("rejects duplicate proxy IDs and invalid pool configuration", () => {
       maxFailuresBeforeCooldown: 3,
       cooldownMs: 120_000,
     }),
-    /INVALID_OR_DUPLICATE_PROXY_ID/,
+    /INVALID_PROXY_ENDPOINT/,
   );
   assert.throws(
     () => new ProxyPoolManager([proxy("p1")], {
@@ -117,4 +117,20 @@ test("rejects duplicate proxy IDs and invalid pool configuration", () => {
     }),
     /INVALID_PROXY_POOL_CONFIG/,
   );
+});
+
+
+test("does not mutate failure state when cooldown timestamp would overflow", () => {
+  const manager = new ProxyPoolManager([proxy("p1")], {
+    maxFailuresBeforeCooldown: 1,
+    cooldownMs: 100,
+  });
+  assert.throws(
+    () => manager.recordFailure("p1", Number.MAX_SAFE_INTEGER - 50),
+    /INVALID_COOLDOWN_TIMESTAMP/,
+  );
+  const state = manager.getSnapshot()[0];
+  assert.equal(state?.failCount, 0);
+  assert.equal(state?.isHealthy, true);
+  assert.equal(state?.cooldownUntil, 0);
 });
