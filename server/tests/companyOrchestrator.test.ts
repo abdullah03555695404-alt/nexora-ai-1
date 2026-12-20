@@ -37,6 +37,9 @@ test('orchestrator creates a company run and durable specialist tasks atomically
   assert.equal(result.runId,'run-1');
   assert.equal(result.status,'queued');
   assert.equal(pool.client.calls.filter(x=>x.sql.includes('INSERT INTO tasks')).length,2);
+  const taskInserts=pool.client.calls.filter(x=>x.sql.includes('INSERT INTO tasks'));
+  assert.deepEqual(JSON.parse(String(taskInserts[0].params[8])).dependsOnTaskIds,[]);
+  assert.deepEqual(JSON.parse(String(taskInserts[1].params[8])).dependsOnTaskIds,['task-1']);
   assert.equal(pool.client.calls.filter(x=>x.sql.includes('INSERT INTO company_agent_runs')).length,2);
   assert.equal(pool.client.calls.at(-1)?.sql,'COMMIT');
   assert.equal(pool.client.released,true);
@@ -57,5 +60,6 @@ test('orchestrator rejects malformed goals, idempotency keys and plans before pe
   await assert.rejects(()=>orchestrateCompanyGoal(pool,{tenantId,ownerId:'user-1',goal:'  '},planner),/GOAL_MUST_BE_1_TO_20000_CHARACTERS/);
   await assert.rejects(()=>orchestrateCompanyGoal(pool,{tenantId,ownerId:'user-1',goal:'valid goal',idempotencyKey:'bad key'},planner),/COMPANY_RUN_IDEMPOTENCY_KEY_INVALID/);
   await assert.rejects(()=>orchestrateCompanyGoal(pool,{tenantId,ownerId:'user-1',goal:'valid goal'},async()=>({provider:'gemini',model:'test',fullText:'not-json'})),/ORCHESTRATOR_PLAN_INVALID/);
+  await assert.rejects(()=>orchestrateCompanyGoal(pool,{tenantId,ownerId:'user-1',goal:'valid goal'},async()=>({provider:'gemini',model:'test',fullText:JSON.stringify({tasks:[{kind:'research',title:'A',prompt:'A',dependsOn:[2]}]})})),/ORCHESTRATOR_DEPENDENCY_INVALID/);
   assert.equal(pool.client.calls.some(x=>x.sql.includes('INSERT INTO tasks')),false);
 });
