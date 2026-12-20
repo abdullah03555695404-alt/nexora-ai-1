@@ -40,6 +40,7 @@ test('enqueue is tenant-scoped and idempotent for duplicate job keys',async()=>{
   assert.match(inserts[0].sql,/ON CONFLICT\s*\(tenant_id,idempotency_key\)/);
   assert.deepEqual(inserts[0].params.slice(0,2),[TENANT,'user-1']);
   assert.equal(pool.client.calls.filter(x=>x.sql==='COMMIT').length,2);
+  assert.equal(pool.client.calls.filter(x=>x.sql.includes('task.queued')).length,2);
   assert.equal(pool.client.released,true);
 });
 
