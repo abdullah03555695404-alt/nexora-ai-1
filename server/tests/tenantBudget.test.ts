@@ -25,7 +25,7 @@ const input={tenantId,provider:'google',model:'gemini-test',idempotencyKey:'budg
 
 test('budget settlement rolls back reservation when ledger insert conflicts',async()=>{
   const pool=new FakePool(sql=>{
-    if(sql.includes('UPDATE budget_reservations'))return {rows:[{id:'reservation-1'}],rowCount:1};
+    if(sql.includes('UPDATE budget_reservations'))return {rows:[{id:'reservation-1',task_id:'task-1'}],rowCount:1};
     if(sql.includes('INSERT INTO spend_ledger'))return {rows:[],rowCount:0};
     return {rows:[],rowCount:1};
   });
