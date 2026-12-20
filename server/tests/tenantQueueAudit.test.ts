@@ -23,7 +23,7 @@ const tenantId='11111111-1111-4111-8111-111111111111';
 const task:QueueTask={id:'task-1',owner_id:'user-1',department:'research',kind:'research',title:'Research',prompt:'prompt',priority:1,attempt:1,max_attempts:3,checkpoint:{}};
 
 test('tenant task claim writes a tenant-scoped audit event',async()=>{
-  const pool=new FakePool((sql,_params)=>{
+  const pool=new FakePool((sql,_params):PgResult<Record<string,unknown>>=>{
     if(sql.includes('SELECT max_concurrency'))return {rows:[{max_concurrency:2}],rowCount:1};
     if(sql.includes('SELECT count(*)'))return {rows:[{count:'0'}],rowCount:1};
     if(sql.includes('SELECT id,owner_id'))return {rows:[task as unknown as Record<string,unknown>],rowCount:1};
@@ -57,7 +57,7 @@ test('tenant task failure redacts credentials and records retry or dead-letter t
 });
 
 test('tenant lease recovery records retry and dead-letter audit events',async()=>{
-  const pool=new FakePool(sql=>sql.includes('WITH expired AS')?{
+  const pool=new FakePool((sql):PgResult<Record<string,unknown>>=>sql.includes('WITH expired AS')?{
     rows:[{id:'task-dead',attempt:3,max_attempts:3,state:'dead_letter'}],rowCount:1
   }:{rows:[],rowCount:1});
   const result=await recoverTenantLeases(pool,tenantId,25);
