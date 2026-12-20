@@ -76,14 +76,14 @@ test('processOneTask moves a task to retry when its handler fails',async()=>{
   assert.equal(failedUpdate?.params[0],'retry_wait');
 });
 
-test('processOneTask dead-letters tasks without a registered handler',async()=>{
-  const pool=new WorkerPool(task);
+test('processOneTask dead-letters tasks without a registered handler after max attempts',async()=>{
+  const pool=new WorkerPool({...task,attempt:2,max_attempts:3});
   const processed=await processOneTask(pool,{}, {workerId:'worker-a'},new AbortController().signal);
 
   assert.equal(processed,true);
   const failedUpdate=pool.clients.flatMap(client=>client.calls)
     .find(call=>call.sql.includes('UPDATE tasks SET state=$1'));
-  assert.equal(failedUpdate?.params[0],'retry_wait');
+  assert.equal(failedUpdate?.params[0],'dead_letter');
 });
 
 test('processOneTask does not claim work after cancellation',async()=>{
