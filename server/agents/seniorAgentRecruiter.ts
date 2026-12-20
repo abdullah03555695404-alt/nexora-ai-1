@@ -1,6 +1,7 @@
 import type {Department,ToolCandidate} from './contracts.ts';
 import type {PgPool} from './postgresQueue.ts';
 import {withTenant} from '../db/postgres/tenant.ts';
+import {isCandidateWithinFreeTierPolicy} from './recruitmentPolicy.ts';
 
 export interface SeniorBenchmark {
   samples:number;p50LatencyMs:number;p95LatencyMs:number;qualityScore:number;
@@ -96,6 +97,9 @@ export async function recruitSeniorAgents(
   await releaseUnused(pool,reserved-candidates.length);
   let verified=0,benchmarked=0,seniorCandidates=0,standardCandidates=0,rejected=0,spend=0;
   for(const candidate of candidates){
+    if(!isCandidateWithinFreeTierPolicy(candidate,Math.max(0,policy.dailySpendCapMicros))){
+      rejected++;await audit(pool,tenantId,'senior_candidate.rejected',candidate.name,{reason:'Free-tier, zero-cost or quota policy rejected candidate'});continue;
+    }
     if(!safeUrl(candidate.apiBaseUrl,policy.allowedHosts)||!safeUrl(candidate.docsUrl,policy.allowedHosts)){
       rejected++;await audit(pool,tenantId,'senior_candidate.rejected',candidate.name,{reason:'HTTPS host allowlist rejected URL'});continue;
     }
