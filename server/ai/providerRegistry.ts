@@ -796,6 +796,7 @@ async function streamSingleProviderReply(params: {
         model: params.model,
         systemInstruction: params.systemInstruction,
         turns: params.turns,
+        signal: params.signal,
       });
       params.onChunk(res.text);
       return { provider: res.provider, model: res.model, fullText: res.text };
