@@ -1,80 +1,115 @@
-# NEXORA AI — Deployment & Public Launch Guide
+# NEXORA AI — Deployment & Operations Guide
 
-## 1. Prerequisites & Environment Variables
+## 1. Deployment modes
 
-Create a `.env` file (or configure platform Secrets) based on `.env.example`:
+NEXORA has two distinct runtime modes:
 
-- `GEMINI_API_KEY` (required): Server-side Gemini API key.
-- `APP_URL`: Your public HTTPS domain (e.g. `https://nexora.yourdomain.com`).
-- `ADMIN_PASSCODE` (recommended before public launch): Strong administrator passcode. If unset, complete the one-time **First-Run Admin Setup** inside **Account & Admin** immediately after starting the server.
-- `SESSION_SECRET` (recommended in production): Random 64-char hex string so sessions persist across server restarts.
-- Optional external providers: `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OLLAMA_BASE_URL`.
-- Optional paid media generation: `ENABLE_PAID_GEMINI_MEDIA` (`false` by default), `REMOVEBG_API_KEY`, `RUNWAY_API_KEY`, `REPLICATE_API_TOKEN`, `IMAGE_API_URL`, `VIDEO_CREATE_URL`.
+- **Web/API application:** Express serves the API and built Vite frontend. Vercel can run the serverless API dispatcher and static frontend, but serverless functions are not permanent workers.
+- **Persistent worker:** PostgreSQL-backed task processing, lease recovery, scheduled jobs, and social publishing run in a separate long-lived Node.js process. Do not expect a Vercel request function to stay alive between requests.
 
-Never expose `.env` or secret keys in frontend code or Git commits.
+Use PostgreSQL for durable multi-tenant tasks, distributed quotas/rate limits, OAuth token storage, social queues, worker leases, and audit history. Local SQLite is a compatibility/local-development store, not a shared database for serverless instances.
 
----
+## 2. Required environment configuration
 
-## 2. Database Setup (`node:sqlite`)
+Set secrets in the hosting provider's secret manager. Never commit .env, database credentials, API keys, OAuth secrets, or encryption keys.
 
-NEXORA AI uses Node.js 22 built-in `node:sqlite` (`DatabaseSync`) with WAL mode enabled.
+Core application:
+- GEMINI_API_KEY: server-side Gemini key. Persistent task-worker execution remains blocked unless NEXORA_GEMINI_FREE_TIER_CONFIRMED=true. Only set that flag after checking current provider billing and quota conditions.
+- SESSION_SECRET: strong random secret for stable sessions.
+- ADMIN_PASSCODE: optional first-run administrator passcode; protect it as a secret.
+- APP_URL and NEXORA_PUBLIC_URL: public HTTPS application origin where required.
+- DATABASE_URL: PostgreSQL connection string for durable features.
+- PG_SSL: enable TLS when required by the database host.
 
-- **Database file**: `data/nexora.db` (created automatically on first boot with all 9 tables: `users`, `sessions`, `admin_config`, `threads`, `workspace_items`, `usage_logs`, `builder_projects`, `website_projects`, `media_generations`).
-- **Persistence on Cloud Hosts**: Mount a persistent volume at `/app/data` so user accounts, synced threads, saved items, builder projects, media history, and admin config survive container redeploys.
-- **Backup**: Copy `data/nexora.db` while idle or use `sqlite3 data/nexora.db ".backup backup.db"`.
+Worker:
+- NEXORA_WORKER_ENABLED=true only on the dedicated persistent worker host.
+- NEXORA_WORKER_ID: unique worker identifier.
+- NEXORA_WORKER_CONCURRENCY: integer from 1 to 16; start conservatively.
+- NEXORA_WORKER_POLL_MS: polling interval in milliseconds.
+- NEXORA_SOCIAL_POLL_MS: social queue polling interval.
 
----
+Optional integrations:
+- AI providers: GROQ_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, OLLAMA_BASE_URL.
+- Object storage: NEXORA_STORAGE_ENDPOINT, NEXORA_STORAGE_REGION, NEXORA_STORAGE_BUCKET, NEXORA_STORAGE_ACCESS_KEY_ID, NEXORA_STORAGE_SECRET_ACCESS_KEY, NEXORA_STORAGE_PUBLIC_BASE_URL.
+- Alerts: NEXORA_ALERT_WEBHOOK_URL (HTTPS only; alerts are deduplicated and must not contain secrets or user content).
+- Internal cron: NEXORA_CRON_SECRET (strong random bearer secret).
 
-## 3. Build & Start Locally / Self-Hosted VPS
+## 3. PostgreSQL setup and migrations
 
-```bash
-npm install
-npm run lint     # Verify TypeScript (tsc --noEmit)
-npm run build    # Build Vite React + PWA bundle into dist/
-NODE_ENV=production npm start
-```
+1. Provision a PostgreSQL 15+ database.
+2. Configure DATABASE_URL and the appropriate PG_SSL setting.
+3. Run the repository migration command: npm run migrate:postgres
+4. Confirm the migration command exits successfully before enabling workers.
+5. Keep database backups and test restore procedures before production use.
 
-The server listens on `0.0.0.0:3000` (or `process.env.PORT`).
+The migration runner uses a PostgreSQL advisory lock, records migration checksums, and refuses to silently reapply an edited migration. Create a new numbered migration for schema changes; do not modify a migration already applied to a live database.
 
----
+CI uses a disposable PostgreSQL 15 database to test migrations and PostgreSQL-backed behavior. A passing CI run does not mean production credentials, production migrations, OAuth providers, or external publishing have been configured.
 
-## 4. Publishing a Real Public Website URL
+## 4. Build and run
 
-Choose any Node 22 or Docker host:
+Node.js 22 or newer is required.
 
-1. **Google Cloud Run** (Docker):
-   - Use the included `Dockerfile`.
-   - Set environment variables (`GEMINI_API_KEY`, `ADMIN_PASSCODE`, `SESSION_SECRET`, `NODE_ENV=production`).
-   - Attach Cloud Storage FUSE / persistent disk for `/app/data` if persisting SQLite beyond container lifetime.
-2. **Railway / Render / Fly.io**:
-   - Connect your Git repo or upload the exported **Source ZIP**.
-   - Build command: `npm install && npm run build`
-   - Start command: `npm start`
-   - Add a persistent disk mounted at `/app/data` and configure environment secrets.
+- npm ci
+- npm run lint
+- npm test
+- npm run build
+- npm start
 
----
+The web process listens on PORT (default 3000). For local development use npm run dev.
 
+## 5. Persistent worker deployment
 
-## 6. Persistent Worker, Restart & Monitoring
+Deploy the worker on a host that supports a continuously running Node.js/Docker process and restart policies. Configure the same PostgreSQL database and only the server-side credentials the worker needs.
 
-Vercel request functions are not a continuously running worker host. Durable queue processing and scheduled social publishing require a separate always-on Node/Docker worker host with PostgreSQL configured.
+Run with NEXORA_WORKER_ENABLED=true and npm run worker.
 
-The repository includes `compose.worker.yml`. On a Docker host, provide a private `.env` file with `DATABASE_URL`, `PG_SSL`, and required server-side provider credentials, then run:
+The included compose.worker.yml can be used on a Docker host:
+- docker compose -f compose.worker.yml up -d --build
+- docker compose -f compose.worker.yml logs -f nexora-worker
 
-```bash
-docker compose -f compose.worker.yml up -d --build
-docker compose -f compose.worker.yml logs -f nexora-worker
-```
+Use a private environment file on the host; never put it in Git. Configure the host/container to restart the worker after a crash. A restart policy does not provide availability if the host itself is stopped, suspended, or out of service.
 
-The Compose service uses `restart: unless-stopped`; fatal worker errors exit non-zero so the container runtime can restart it. This restart policy only applies after the worker is actually deployed to a Docker host. Keep `.env` out of Git.
+The worker uses PostgreSQL-backed task leases and recovery. Social publishing additionally requires a configured platform adapter and credentials. By default, social publishing is blocked unless a supported adapter is configured. Facebook publishing defaults to development/unpublished mode; do not switch to live mode until the Page, permissions, token, and test publication have been verified by the account owner.
 
-Health endpoints: `GET /api/health/live` checks process liveness; `GET /api/health` checks PostgreSQL readiness. Optional alert delivery uses one HTTPS webhook value: `NEXORA_ALERT_WEBHOOK_URL`. Alerts are deduplicated and contain only event names and short error categories, not request bodies or credentials.
+## 6. Facebook Page OAuth (optional)
 
-## 5. Pre-Launch Checklist
+Facebook OAuth requires a Meta app configured for this exact HTTPS callback URL:
+https://YOUR_DOMAIN/api/social/facebook/oauth/callback
 
-- [ ] `npm run lint` and `npm run build` pass with zero errors.
-- [ ] `GEMINI_API_KEY` and `ADMIN_PASSCODE` are set in host Secrets.
-- [ ] `.env` and `data/*.db` are NOT committed or inside public backups.
-- [ ] Verify HTTPS public URL loads `/`, `/manifest.webmanifest`, and `/api/platform/status`.
-- [ ] Register or verify your Admin account via **Account & Admin**.
-- [ ] Verify guest/member daily request rate limits and Privacy/Terms disclosures.
+Configure these server-only variables:
+- FB_APP_ID
+- FB_APP_SECRET
+- FB_PAGE_ID
+- FB_TOKEN_ENCRYPTION_KEY: 32 random bytes encoded as 64 hexadecimal characters or base64.
+- PUBLIC_BASE_URL: the HTTPS origin of this deployment.
+- FB_GRAPH_API_VERSION: the Graph API version supported by your Meta app.
+- FB_PUBLISH_MODE=development until testing is complete.
+
+The OAuth flow requests Page-related permissions and stores encrypted tokens in PostgreSQL. Meta app review, business/Page access, permission approval, and provider-side configuration are external requirements; repository code cannot grant them. Never paste access tokens or app secrets into chat, source code, or client-side environment variables.
+
+## 7. Health checks and monitoring
+
+- GET /api/health/live: process liveness only.
+- GET /api/health: PostgreSQL readiness check; returns HTTP 503 when the database is unavailable.
+- Optional alerts use NEXORA_ALERT_WEBHOOK_URL. Alert delivery fails closed when shared PostgreSQL throttling is unavailable.
+
+Monitor application logs, worker restarts, database capacity, queue age, failed/dead-letter tasks, and backup/restore health. A successful liveness response does not prove PostgreSQL or background workers are healthy.
+
+## 8. Pre-launch verification checklist
+
+- [ ] CI migration, test, TypeScript, and frontend build checks pass on the release commit.
+- [ ] Production PostgreSQL migrations have been run and independently verified.
+- [ ] Database backup and restore have been tested.
+- [ ] Session and administrator secrets are configured securely.
+- [ ] No secret or database file is committed or publicly downloadable.
+- [ ] Public HTTPS app and API routes load correctly.
+- [ ] /api/health/live and /api/health return expected results.
+- [ ] Persistent worker is deployed, enabled, and restarting correctly.
+- [ ] External provider billing/quota and permissions are verified before enabling provider execution.
+- [ ] Social integrations remain in safe development mode until an owner approves live publishing.
+- [ ] Authentication, tenant isolation, account recovery, privacy disclosures, and mobile browser behavior are tested before public launch.
+
+## 9. Important limitations
+
+A passing build or CI workflow is not a production launch. It does not prove that a live database is provisioned, provider keys work, OAuth review is complete, social posts can be published, a persistent worker is running, or the application has been tested on real mobile devices. Verify each external dependency separately and do not enable paid services without explicit owner approval.
