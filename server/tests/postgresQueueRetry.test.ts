@@ -41,7 +41,7 @@ test('claim rejects invalid worker IDs and lease durations before acquiring a co
 
 test('claim clamps leases to the supported 15-to-600 second range',async()=>{
   const pool=new FakePool(sql=>sql.includes('SELECT id,owner_id')?{
-    rows:[task],rowCount:1
+    rows:[task as unknown as Record<string,unknown>],rowCount:1
   }:{rows:[],rowCount:1});
   const claimed=await claim(pool,'worker-1',900);
   assert.equal(claimed?.id,task.id);
