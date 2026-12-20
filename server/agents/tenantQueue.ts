@@ -12,7 +12,7 @@ function assertNonNegativeSafeInteger(value:number,code:string):void{
   if(!Number.isSafeInteger(value)||value<0)throw new Error(code);
 }
 function parseBudgetDbInteger(value:string,code:string):bigint{
-  if(typeof value!=='string'||!/^\\d+$/.test(value))throw new Error(code);
+  if(typeof value!=='string'||!/^[0-9]+$/.test(value))throw new Error(code);
   try{return BigInt(value);}catch{throw new Error(code);}
 }
 function assertIdempotencyKey(value:string):void{
