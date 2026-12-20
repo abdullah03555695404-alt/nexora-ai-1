@@ -13,7 +13,7 @@ autonomousRoutes.use(requireAuth);
 
 autonomousRoutes.post('/autonomous/breakdown',async(req:AuthedRequest,res:Response)=>{
   try{
-    const submission=parseTaskSubmission(req.body);
+    const submission=parseTaskSubmission({...((req.body&&typeof req.body==='object')?req.body:{}),idempotencyKey:(req.body as Record<string,unknown>|undefined)?.idempotencyKey??req.get('Idempotency-Key')});
     const pool=await getPostgresPool();
     const ownerId=req.auth!.user!.id;
     const tenantId=await resolveTenantIdForOwner(pool,ownerId);
@@ -48,7 +48,10 @@ autonomousRoutes.get('/autonomous/runs/:id',async(req:AuthedRequest,res:Response
     if(!run){res.status(404).json({error:'Company run not found.'});return;}
     res.json(run);
   }catch(error){
-    res.status(503).json({error:error instanceof Error?error.message:'Run lookup failed.'});
+    const requestId=String(res.getHeader('X-Request-ID')||'unknown');
+    const errorName=error instanceof Error?error.name:'unknown_error';
+    process.stderr.write(JSON.stringify({level:'error',event:'autonomous_run_lookup_failed',requestId,errorName})+'\\n');
+    res.status(503).json({error:'TASK_SERVICE_UNAVAILABLE',requestId});
   }
 });
 

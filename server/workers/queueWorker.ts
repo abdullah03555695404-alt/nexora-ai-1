@@ -106,6 +106,7 @@ export async function processOneFairTenantTask(
       phase:'started',startedAt:new Date().toISOString(),resume:task.checkpoint
     });
     let timeout:ReturnType<typeof setTimeout>|undefined;
+    let timedOut=false;
     const work=runAgentLifecycle({taskId:task.id,signal:controller.signal,
       run:()=>handler(task,{
         workerId,tenantId,signal:controller.signal,
@@ -117,12 +118,14 @@ export async function processOneFairTenantTask(
     });
     const timed= new Promise<never>((_,reject)=>{
       timeout=setTimeout(()=>{
+        timedOut=true;
         controller.abort(new Error('TASK_TIMEOUT'));
         reject(new Error('TASK_TIMEOUT'));
       },timeoutMs);
     });
     try{
       const lifecycle=await Promise.race([work,timed]);
+      if(timedOut)throw new Error('TASK_TIMEOUT');
       if(leaseError)throw leaseError;
       if(lifecycle.status==='failed')throw new Error(lifecycle.error||'AGENT_EXECUTION_FAILED');
       if(lifecycle.status!=='succeeded'||signal.aborted)throw new Error('WORKER_ABORTED');
