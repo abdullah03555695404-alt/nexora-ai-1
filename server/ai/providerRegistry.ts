@@ -379,6 +379,7 @@ async function runOpenAiCompatible(params: {
   systemInstruction: string;
   turns: ChatTurn[];
   onChunk?: (chunk: string) => void;
+  signal?: AbortSignal;
 }): Promise<{ text: string; model: string }> {
   const messages = [
     { role: 'system', content: params.systemInstruction },
@@ -400,7 +401,9 @@ async function runOpenAiCompatible(params: {
       messages,
       stream: useStream,
     }),
-    signal: AbortSignal.timeout(25000),
+    signal: params.signal
+      ? AbortSignal.any([AbortSignal.timeout(25000), params.signal])
+      : AbortSignal.timeout(25000),
   });
 
   if (!resp.ok) {
@@ -720,6 +723,7 @@ async function streamSingleProviderReply(params: {
   systemInstruction: string;
   turns: ChatTurn[];
   onChunk: (chunk: string) => void;
+  signal?: AbortSignal;
 }): Promise<{ provider: ProviderId; model: string; fullText: string }> {
   const started = Date.now();
   try {
@@ -733,6 +737,7 @@ async function streamSingleProviderReply(params: {
         systemInstruction: params.systemInstruction,
         turns: params.turns,
         onChunk: params.onChunk,
+        signal: params.signal,
       });
       recordProviderSuccess('groq', Date.now() - started);
       return { provider: 'groq', model: res.model, fullText: res.text };
@@ -748,6 +753,7 @@ async function streamSingleProviderReply(params: {
         systemInstruction: params.systemInstruction,
         turns: params.turns,
         onChunk: params.onChunk,
+        signal: params.signal,
       });
       recordProviderSuccess('openrouter', Date.now() - started);
       return { provider: 'openrouter', model: res.model, fullText: res.text };
@@ -763,6 +769,7 @@ async function streamSingleProviderReply(params: {
         systemInstruction: params.systemInstruction,
         turns: params.turns,
         onChunk: params.onChunk,
+        signal: params.signal,
       });
       recordProviderSuccess('openai', Date.now() - started);
       return { provider: 'openai', model: res.model, fullText: res.text };
@@ -839,6 +846,7 @@ export async function streamProviderReply(params: {
   turns: ChatTurn[];
   onChunk: (chunk: string) => void;
   allowFailover?: boolean;
+  signal?: AbortSignal;
 }): Promise<{ provider: ProviderId; model: string; fullText: string } & FailoverMeta> {
   const hasBinaryMedia = params.turns.some((t) => Boolean(t.imageBase64));
   const candidates = buildCandidateProviders({
@@ -865,6 +873,7 @@ export async function streamProviderReply(params: {
           emitted = true;
           params.onChunk(chunk);
         },
+        signal: params.signal,
       });
       return {
         ...res,
