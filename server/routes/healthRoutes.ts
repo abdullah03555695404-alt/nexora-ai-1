@@ -48,8 +48,10 @@ healthRoutes.get('/ready', async (_req, res) => {
   for(const [name,key] of [
     ['gemini','GEMINI_API_KEY'],['groq','GROQ_API_KEY'],
     ['openrouter','OPENROUTER_API_KEY'],['openai','OPENAI_API_KEY'],
-    ['anthropic','ANTHROPIC_API_KEY']
+    ['anthropic','ANTHROPIC_API_KEY'],['ollama','OLLAMA_BASE_URL']
   ] as const)if((process.env[key]||'').trim())adapters.push(name);
+  if(process.env.FB_APP_ID&&process.env.FB_APP_SECRET&&process.env.FB_PAGE_ID&&process.env.PUBLIC_BASE_URL&&process.env.FB_TOKEN_ENCRYPTION_KEY)adapters.push('facebook-oauth-configured');
+  if(process.env.NEXORA_SOCIAL_GATEWAY_URL&&process.env.NEXORA_SOCIAL_GATEWAY_API_KEY)adapters.push('social-gateway-configured');
   const workerEnabled=process.env.NEXORA_WORKER_ENABLED==='true';
   try{
     const pool=await getPostgresPool();
