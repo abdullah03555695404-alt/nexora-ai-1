@@ -33,7 +33,7 @@ test('tenant task claim writes a tenant-scoped audit event',async()=>{
   assert.equal(claimed?.id,'task-1');
   const audit=pool.client.calls.find(x=>x.sql.includes('INSERT INTO audit_logs'));
   assert.equal(audit?.params[0],tenantId);
-  assert.match(audit?.sql||/,/ , /'task.claimed'/);
+  assert.match(audit?.sql||'',/'task.claimed'/);
   assert.equal(audit?.params[2],'task-1');
 });
 
