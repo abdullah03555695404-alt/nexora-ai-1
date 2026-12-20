@@ -51,7 +51,7 @@ export async function verifyGoogleIdToken(
     throw new Error('GOOGLE_ID_TOKEN_ISSUER_INVALID');
   if(typeof expiry!=='number'||!Number.isSafeInteger(expiry)||expiry<=now)
     throw new Error('GOOGLE_ID_TOKEN_EXPIRED');
-  if(!subject||!email||!name||!verified||!/^\\S+@\\S+\\.\\S+$/.test(email))
+  if(!subject||!email||!name||!verified||!/^\S+@\S+\.\S+$/.test(email))
     throw new Error('GOOGLE_ID_TOKEN_CLAIMS_INVALID');
 
   const picture=requiredString(claims.picture,2048);
