@@ -135,7 +135,7 @@ authRoutes.post('/google',rateLimitAuth,postgresRoute(async(req,res)=>{
   const {verifyGoogleIdToken}=await import('../auth/googleIdentity.ts');
   const identity=await verifyGoogleIdToken(idToken,env.googleClientId);
   const {repository}=await postgresAuthRepository();
-  let user=await repository.findUserByEmail(identity.email);
+  let user:import('../db/postgres/authRepository.ts').PublicAuthUser|null=await repository.findUserByEmail(identity.email);
   let session:{token:string;expiresAt:Date};
   if(user){
     if(user.status!=='active'){res.status(403).json({error:'This account has been disabled by an administrator.'});return;}
@@ -161,6 +161,7 @@ authRoutes.post('/google',rateLimitAuth,postgresRoute(async(req,res)=>{
       session=await repository.createSession(user.id);
     }
   }
+  if(!user){res.status(503).json({error:'Google sign-in could not complete account creation.'});return;}
   postgresSessionResponse(req,res,session,user);
 }));
 
