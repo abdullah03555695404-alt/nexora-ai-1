@@ -1,6 +1,7 @@
 import { notifyOpsAlert } from '../monitoring/alerts.ts';
 import { Router } from 'express';
 import { getPostgresPool } from '../db/postgres/pool.ts';
+import {buildReadinessSnapshot} from '../monitoring/readiness.ts';
 
 export const healthRoutes = Router();
 
@@ -37,5 +38,35 @@ healthRoutes.get('/health', async (_req, res) => {
       database: 'unavailable',
       checkedAt
     });
+  }
+});
+
+healthRoutes.get('/ready', async (_req, res) => {
+  const adapters:string[]=[];
+  for(const [name,key] of [
+    ['gemini','GEMINI_API_KEY'],['groq','GROQ_API_KEY'],
+    ['openrouter','OPENROUTER_API_KEY'],['openai','OPENAI_API_KEY'],
+    ['anthropic','ANTHROPIC_API_KEY']
+  ] as const)if((process.env[key]||'').trim())adapters.push(name);
+  const workerEnabled=process.env.NEXORA_WORKER_ENABLED==='true';
+  try{
+    const pool=await getPostgresPool();
+    const result=await pool.query<{queued:string|number;running:string|number}>(
+      `SELECT COUNT(*) FILTER (WHERE state IN ('queued','retry_wait'))::int AS queued,
+              COUNT(*) FILTER (WHERE state='running')::int AS running
+       FROM tasks`
+    );
+    const snapshot=buildReadinessSnapshot({
+      databaseReady:true,workerEnabled,
+      queueDepth:Number(result.rows[0]?.queued||0),
+      runningTasks:Number(result.rows[0]?.running||0),adapters
+    });
+    res.status(snapshot.status==='ready'?200:503).json(snapshot);
+  }catch(error){
+    void notifyOpsAlert('readiness_check_failed',error instanceof Error?error.name:'unknown readiness error');
+    const snapshot=buildReadinessSnapshot({
+      databaseReady:false,workerEnabled,queueDepth:0,runningTasks:0,adapters
+    });
+    res.status(503).json(snapshot);
   }
 });
