@@ -1,6 +1,6 @@
 # NEXORA AI
 
-Multilingual full-stack AI workspace supporting **English**, **Urdu (RTL + Noto Nastaliq Urdu)**, and **Arabic (RTL)** with server-side Gemini AI, SQLite persistence, role-based access control, real-time Live Voice WebSocket & dictation, App & Website Builders with sandboxed live preview, HTML5 Canvas Image Studio & WebM Video Studio + optional cloud AI media generation, and installable PWA support.
+Multilingual full-stack AI workspace supporting **English**, **Urdu (RTL + Noto Nastaliq Urdu)**, and **Arabic (RTL)** with server-side Gemini AI, local SQLite compatibility storage, optional PostgreSQL-backed durable multi-tenant services, role-based access control, real-time Live Voice WebSocket & dictation, App & Website Builders with sandboxed live preview, HTML5 Canvas Image Studio & WebM Video Studio + optional cloud AI media generation, and installable PWA support.
 
 ---
 
@@ -10,7 +10,7 @@ Multilingual full-stack AI workspace supporting **English**, **Urdu (RTL + Noto 
 | --- | --- |
 | `server.ts` | Express server + HTTP/WebSocket server (`ws` on `/api/voice/live`) + Vite middleware (dev) / `dist/` static server (prod) on port `3000` |
 | `server/config/env.ts` | Server-side environment loader (`GEMINI_API_KEY`, `ADMIN_PASSCODE`, `ENABLE_PAID_GEMINI_MEDIA`, optional external & custom image/video providers, ephemeral `crypto.randomBytes(32)` session secret fallback) |
-| `server/db/sqlite.ts` | `node:sqlite` (`DatabaseSync`) schema at `data/nexora.db` for 9 tables (`users`, `sessions`, `admin_config`, `threads`, `workspace_items`, `usage_logs`, `builder_projects`, `website_projects`, `media_generations`) |
+| `server/db/sqlite.ts` | Local `node:sqlite` (`DatabaseSync`) compatibility schema at `data/nexora.db`; not a shared multi-instance database |\n| `server/db/postgres/` | PostgreSQL pool, advisory-locked/checksummed migrations, tenant isolation, durable quotas, OAuth token storage, and operational data |\n| `server/workers/` | Persistent PostgreSQL-backed task and social-publishing workers; requires a continuously running worker host |
 | `server/middleware/auth.ts` | `scrypt` password hashing, HMAC-SHA256 Bearer session tokens, `attachAuth`, `requireAuth`, `requireAdmin`, `rateLimitAi`, `rateLimitAuth`, `recordUsageLog` |
 | `server/ai/geminiClient.ts` | `@google/genai` client, primary (`gemini-4-hydrogen`) + fallback (`gemini-3.1-flash-lite`) routing, 5-minute cooldown cache, TTS & Transcribe models |
 | `server/ai/providerRegistry.ts` | Multi-provider registry (`gemini`, `openrouter`, `openai`, `anthropic`, `ollama`) with streaming and unary fallback |
@@ -51,7 +51,7 @@ npm install        # Install dependencies
 npm run lint       # Run TypeScript check (tsc --noEmit)
 npm run build      # Build production frontend + PWA service worker into dist/
 npm run dev        # Start development Express + Vite server on port 3000
-npm start          # Start production Node server (node server.ts) on port 3000
+npm start          # Start the Express server via tsx on port 3000
 ```
 
 ---
@@ -68,9 +68,9 @@ npm start          # Start production Node server (node server.ts) on port 3000
 
 ---
 
-## 5. SQLite Schema (`data/nexora.db`)
+## 5. Local SQLite Compatibility Schema (`data/nexora.db`)
 
-`server/db/sqlite.ts` uses Node's built-in `node:sqlite` (`DatabaseSync`) with automatic schema creation & column migration on startup:
+`server/db/sqlite.ts` uses Node's built-in `node:sqlite` (`DatabaseSync`) for local/compatibility persistence. It is not shared across serverless instances and does not replace PostgreSQL for durable multi-tenant worker features:
 
 - `users`, `sessions`, `admin_config`
 - `threads`, `workspace_items`
