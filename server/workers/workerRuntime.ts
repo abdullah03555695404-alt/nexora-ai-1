@@ -4,6 +4,7 @@ import type {PgPool} from '../agents/postgresQueue.ts';
 import {recoverExpiredLeases} from '../agents/postgresQueue.ts';
 import {processOneTask,type TaskHandlers} from './queueWorker.ts';
 import {closePostgresPool} from '../db/postgres/pool.ts';
+import {createAgentControl,type AgentControl,type AgentControlStatus} from '../agents/agentControl.ts';
 
 export interface WorkerRuntimeOptions {
   workerId:string;
@@ -14,7 +15,7 @@ export interface WorkerRuntimeOptions {
   idleBackoffMaxMs?:number;
   reapEveryLoops?:number;
 }
-export interface WorkerRuntimeHandle {stop():Promise<void>;}
+export interface WorkerRuntimeHandle {readonly status:AgentControlStatus;pause():void;resume():void;stop():Promise<void>;}
 export async function runWorker(pool:PgPool,handlers:TaskHandlers,options:WorkerRuntimeOptions,signal:AbortSignal):Promise<void>{
   const pollMs=options.pollMs??3000;
   const idleMax=options.idleBackoffMaxMs??15000;
@@ -51,7 +52,7 @@ import {listTenantIdsForWorker} from '../db/postgres/tenantIdentity.ts';
 import {processOneFairTenantTask} from './queueWorker.ts';
 
 export async function runFairWorker(
-  pool:PgPool,handlers:TaskHandlers,options:WorkerRuntimeOptions,signal:AbortSignal
+  pool:PgPool,handlers:TaskHandlers,options:WorkerRuntimeOptions,signal:AbortSignal,control:AgentControl=createAgentControl()
 ):Promise<void>{
   const requestedConcurrency=options.concurrency??2;
   const requestedPollMs=options.pollMs??2000;
@@ -64,6 +65,7 @@ export async function runFairWorker(
   const claimNext=createFairTenantScheduler(pool,options.workerId);
   let loops=0;
   while(!signal.aborted){
+    if(!(await control.waitUntilResumed(signal)))break;
     try{
       const work=await Promise.all(Array.from({length:concurrency},()=>processOneFairTenantTask(
         pool,handlers,{workerId:options.workerId,leaseSeconds:options.leaseSeconds,heartbeatMs:options.heartbeatMs},
@@ -90,6 +92,7 @@ export async function startFairTenantWorker(
   const workerId=options.workerId.trim();
   if(!workerId||workerId.length>128)throw new Error('Worker id must be 1..128 characters.');
   const controller=new AbortController();
+  const control=createAgentControl();
   let tenantIds=await listTenantIdsForWorker(pool);
   for(const tenantId of tenantIds){
     await withTenant(pool,{tenantId},async client=>{
@@ -116,7 +119,7 @@ export async function startFairTenantWorker(
       }
     })().catch(()=>{process.stderr.write('[tenant-worker] heartbeat failed\\n');void notifyOpsAlert('tenant_worker_heartbeat_error','database_unavailable');});
   },30000);
-  const running=runFairWorker(pool,handlers,options,controller.signal).finally(async()=>{
+  const running=runFairWorker(pool,handlers,options,controller.signal,control).finally(async()=>{
     clearInterval(heartbeat);
     for(const tenantId of tenantIds){
       await withTenant(pool,{tenantId},client=>client.query(
@@ -127,10 +130,10 @@ export async function startFairTenantWorker(
   });
   let stopping:Promise<void>|null=null;
   const stop=()=>{
-    if(!stopping)stopping=(async()=>{controller.abort();await running;await closePostgresPool();})();
+    if(!stopping)stopping=(async()=>{control.stop();controller.abort();await running;await closePostgresPool();})();
     return stopping;
   };
   process.once('SIGINT',()=>{void stop();});
   process.once('SIGTERM',()=>{void stop();});
-  return {stop};
+  return {get status(){return control.status;},pause:control.pause,resume:control.resume,stop};
 }
