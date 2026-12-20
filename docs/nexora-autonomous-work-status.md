@@ -1,7 +1,7 @@
 # NEXORA AI — Core Backend and PostgreSQL Status
 
 Branch: `gemini/nexora-step-by-step`
-Latest verified code commit: `2ce3ced8eec9bcdf2b05a518ea67e8d14238f45c`
+Latest verified code commit: `bf262d1b8c91a22580f8833b7ce6c60ec2553f14`
 
 ## Verified implementation
 
@@ -19,7 +19,7 @@ Latest verified code commit: `2ce3ced8eec9bcdf2b05a518ea67e8d14238f45c`
 - `server/tests/postgres-auth-rate-limit.test.ts` exercises the actual middleware with 40 concurrent requests; exactly 15 are accepted and the rest receive HTTP 429.
 - Migration `012_distributed_ai_quota` adds shared minute and daily AI quota counters.
 - `rateLimitAi` uses atomic PostgreSQL minute/daily counters in PostgreSQL mode and fails closed if quota protection is unavailable.
-- The generic social/task submission limiter remains process-local; it is not yet a shared distributed limiter across serverless replicas.
+- Migration `014_distributed_api_rate_limits` adds shared API counters. Social post creation/scheduling and autonomous task submission now use atomic PostgreSQL fixed-window counters in PostgreSQL mode; only SQLite/no-DATABASE_URL compatibility mode uses process-local memory.
 
 ### Queue and persistent worker
 - PostgreSQL queue includes tenant-aware scheduling, retry policy with bounded exponential backoff and jitter, dead-letter handling, checkpoints and expired-lease recovery.
@@ -34,15 +34,15 @@ Latest verified code commit: `2ce3ced8eec9bcdf2b05a518ea67e8d14238f45c`
 - Configured adapter names do not prove successful live provider connectivity.
 
 ### Migration rollback
-- Repair CI applies migrations to a disposable PostgreSQL 15 database.
+- Repair CI applies migrations 001–014 to a disposable PostgreSQL 15 database.
 - Rollback verification now runs registered down migrations in reverse dependency order, then checks that tenant, auth, OAuth, alert, distributed auth-rate-limit and AI-quota tables are absent.
 - No production database was accessed.
 
 ## Latest verification
 
-- Commit: `2ce3ced8eec9bcdf2b05a518ea67e8d14238f45c`
-- NEXORA Repair CI run `50623025246`: SUCCESS — dependency install, lint, build, PostgreSQL migrations, unit/integration tests, complete migration rollback, artifact upload and cleanup.
-- NEXORA Branch Verification (No Deploy) run `50623025149`: SUCCESS — migrations, tests, TypeScript check, build and cleanup.
+- Commit: `bf262d1b8c91a22580f8833b7ce6c60ec2553f14`
+- NEXORA Repair CI run `50623405053`: SUCCESS — dependency install, lint, build, PostgreSQL migrations, unit/integration tests, complete migration rollback, artifact upload and cleanup.
+- NEXORA Branch Verification (No Deploy) run `50623404981`: SUCCESS — migrations, tests, TypeScript check, build and cleanup.
 - The concurrent Auth limiter test and live-worker readiness tests passed.
 - No main-branch change, production deployment, payment activation or live provider publish was performed.
 
