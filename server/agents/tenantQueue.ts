@@ -11,6 +11,10 @@ export interface BudgetRequest {
 function assertNonNegativeSafeInteger(value:number,code:string):void{
   if(!Number.isSafeInteger(value)||value<0)throw new Error(code);
 }
+function parseBudgetDbInteger(value:string,code:string):bigint{
+  if(typeof value!=='string'||!/^\\d+$/.test(value))throw new Error(code);
+  try{return BigInt(value);}catch{throw new Error(code);}
+}
 function assertIdempotencyKey(value:string):void{
   if(typeof value!=='string'||value.length<8||value.length>200||!/^[a-zA-Z0-9:_-]+$/.test(value))
     throw new Error('BUDGET_IDEMPOTENCY_KEY_INVALID');
@@ -34,8 +38,8 @@ export async function reserveTenantBudget(pool:PgPool,input:BudgetRequest){
     if(existing.rows[0]){
       const row=existing.rows[0];
       if(row.state!=='reserved')throw new Error('BUDGET_RESERVATION_ALREADY_USED');
-      if(Number(row.reserved_cost_micros)!==input.estimatedCostMicros||
-         Number(row.reserved_tokens)!==input.estimatedTokens||
+      if(parseBudgetDbInteger(row.reserved_cost_micros,'BUDGET_RESERVATION_DATA_INVALID')!==BigInt(input.estimatedCostMicros)||
+         parseBudgetDbInteger(row.reserved_tokens,'BUDGET_RESERVATION_DATA_INVALID')!==BigInt(input.estimatedTokens)||
          (row.task_id||null)!==(input.taskId||null))
         throw new Error('BUDGET_IDEMPOTENCY_KEY_CONFLICT');
       return {id:row.id,state:row.state};
@@ -48,11 +52,15 @@ export async function reserveTenantBudget(pool:PgPool,input:BudgetRequest){
         "SELECT COALESCE(sum(reserved_cost_micros),0)::text AS cost,COALESCE(sum(reserved_tokens),0)::text AS tokens FROM budget_reservations WHERE tenant_id=$1 AND created_at>=date_trunc('day',now()) AND state='reserved'",
         [input.tenantId])
     ]);
-    const spend=Number(spent.rows[0]?.cost||0)+Number(reserved.rows[0]?.cost||0);
-    const tokens=Number(spent.rows[0]?.tokens||0)+Number(reserved.rows[0]?.tokens||0);
-    if(spend+input.estimatedCostMicros>Number(tenant.rows[0].daily_spend_cap_micros))
+    const spend=parseBudgetDbInteger(spent.rows[0]?.cost||'0','BUDGET_SPEND_DATA_INVALID')+
+      parseBudgetDbInteger(reserved.rows[0]?.cost||'0','BUDGET_RESERVATION_DATA_INVALID');
+    const tokens=parseBudgetDbInteger(spent.rows[0]?.tokens||'0','BUDGET_SPEND_DATA_INVALID')+
+      parseBudgetDbInteger(reserved.rows[0]?.tokens||'0','BUDGET_RESERVATION_DATA_INVALID');
+    const spendCap=parseBudgetDbInteger(tenant.rows[0].daily_spend_cap_micros,'TENANT_BUDGET_CONFIG_INVALID');
+    const tokenCap=parseBudgetDbInteger(tenant.rows[0].daily_token_cap,'TENANT_BUDGET_CONFIG_INVALID');
+    if(spend+BigInt(input.estimatedCostMicros)>spendCap)
       throw new Error('TENANT_DAILY_SPEND_BUDGET_EXCEEDED');
-    if(tokens+input.estimatedTokens>Number(tenant.rows[0].daily_token_cap))
+    if(tokens+BigInt(input.estimatedTokens)>tokenCap)
       throw new Error('TENANT_DAILY_TOKEN_BUDGET_EXCEEDED');
     const result=await client.query(
       `INSERT INTO budget_reservations(tenant_id,task_id,idempotency_key,reserved_cost_micros,reserved_tokens)
