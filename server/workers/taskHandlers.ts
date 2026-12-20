@@ -44,7 +44,8 @@ export function createTaskHandlers():TaskHandlers{
           provider:'gemini',allowFailover:false,
           systemInstruction:SYSTEM[task.kind]||'Complete the task accurately and safely.',
           turns:[{role:'user',text:task.prompt}],
-          onChunk:()=>{}
+          onChunk:()=>{},
+          signal:context.signal
         });
         span.setAttribute('provider.model',result.model);
         return result;
