@@ -1,5 +1,9 @@
 export type AgentRole='planner'|'researcher'|'coder'|'tester'|'reviewer'|'image'|'website'|'app'|'writer';
-export type TaskKind='research'|'code'|'image'|'website'|'app';
+export const SUPPORTED_TASK_KINDS=['research','code','image','website','app','qa','writing'] as const;
+export type TaskKind=(typeof SUPPORTED_TASK_KINDS)[number];
+export function isTaskKind(value:unknown):value is TaskKind {
+  return typeof value==='string'&&(SUPPORTED_TASK_KINDS as readonly string[]).includes(value);
+}
 export type TaskStatus='queued'|'running'|'completed'|'failed'|'dead_letter'|'cancelled';
 export interface AgentTask {id:string;ownerId:string;kind:TaskKind;title:string;prompt:string;status:TaskStatus;assignedRole:AgentRole|null;attempts:number;maxAttempts:number;priority:number;payload:Record<string,unknown>;result:string|null;error:string|null;createdAt:number;updatedAt:number;}
 export interface AgentPolicy {maxConcurrent:number;maxAttempts:number;leaseMs:number;maxTasksPerDispatch:number;dailyTaskBudget:number;backlogScaleThreshold:number;}
