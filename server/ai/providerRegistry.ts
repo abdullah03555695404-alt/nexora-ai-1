@@ -463,6 +463,7 @@ async function generateSingleProviderReply(params: {
   model?: string;
   systemInstruction: string;
   turns: ChatTurn[];
+  signal?: AbortSignal;
 }): Promise<{ text: string; provider: ProviderId; model: string }> {
   const started = Date.now();
   try {
@@ -475,6 +476,7 @@ async function generateSingleProviderReply(params: {
         model: chosen,
         systemInstruction: params.systemInstruction,
         turns: params.turns,
+        signal: params.signal,
       });
       recordProviderSuccess('groq', Date.now() - started);
       return { ...res, provider: 'groq' };
@@ -489,6 +491,7 @@ async function generateSingleProviderReply(params: {
         model: chosen,
         systemInstruction: params.systemInstruction,
         turns: params.turns,
+        signal: params.signal,
       });
       recordProviderSuccess('openrouter', Date.now() - started);
       return { ...res, provider: 'openrouter' };
@@ -503,6 +506,7 @@ async function generateSingleProviderReply(params: {
         model: chosen,
         systemInstruction: params.systemInstruction,
         turns: params.turns,
+        signal: params.signal,
       });
       recordProviderSuccess('openai', Date.now() - started);
       return { ...res, provider: 'openai' };
@@ -555,6 +559,7 @@ async function generateSingleProviderReply(params: {
         model: chosen,
         systemInstruction: params.systemInstruction,
         turns: params.turns,
+        signal: params.signal,
       });
       recordProviderSuccess('ollama', Date.now() - started);
       return { ...res, provider: 'ollama' };
@@ -671,6 +676,7 @@ export async function generateProviderReply(params: {
   systemInstruction: string;
   turns: ChatTurn[];
   allowFailover?: boolean;
+  signal?: AbortSignal;
 }): Promise<{ text: string; provider: ProviderId; model: string } & FailoverMeta> {
   if (params.signal?.aborted) {
     throw params.signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
@@ -698,6 +704,7 @@ export async function generateProviderReply(params: {
         model: modelForCandidate,
         systemInstruction: params.systemInstruction,
         turns: params.turns,
+        signal: params.signal,
       });
       return {
         ...res,
@@ -712,6 +719,7 @@ export async function generateProviderReply(params: {
       };
     } catch (err) {
       lastErr = err;
+      if (params.signal?.aborted) throw err;
       if (!firstFailedProvider) {
         firstFailedProvider = candidate;
         firstErrorMsg = formatGeminiError(err).message;
