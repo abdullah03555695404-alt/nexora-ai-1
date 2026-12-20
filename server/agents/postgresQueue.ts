@@ -19,7 +19,7 @@ export async function enqueue(pool:PgPool,input:{
        Math.max(0,Math.min(100,input.priority||0)),Math.max(1,Math.min(8,input.maxAttempts||3)),input.idempotencyKey]
     );
     if(!q.rows[0])throw new Error('TASK_ENQUEUE_FAILED');
-    await client.query(\"INSERT INTO audit_logs(actor,event,entity_type,entity_id,details) VALUES($1,'task.queued','task',$2,$3::jsonb)\",[input.ownerId,q.rows[0].id,JSON.stringify({department:input.department,kind:input.kind})]);
+    await client.query("INSERT INTO audit_logs(actor,event,entity_type,entity_id,details) VALUES($1,'task.queued','task',$2,$3::jsonb)",[input.ownerId,q.rows[0].id,JSON.stringify({department:input.department,kind:input.kind})]);
     return {...q.rows[0],state:normalizeQueueStatus(q.rows[0].state)};
   });
 }
