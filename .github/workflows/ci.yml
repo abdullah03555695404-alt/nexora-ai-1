@@ -33,6 +33,7 @@ jobs:
       PG_SSL: "false"
       TEST_PG_SSL: "false"
       NODE_ENV: test
+      SESSION_SECRET: nexora-ci-only-session-secret-not-for-deployment-2026
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
