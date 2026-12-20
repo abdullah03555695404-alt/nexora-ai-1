@@ -63,3 +63,17 @@ test('orchestrator rejects malformed goals, idempotency keys and plans before pe
   await assert.rejects(()=>orchestrateCompanyGoal(pool,{tenantId,ownerId:'user-1',goal:'valid goal'},async()=>({provider:'gemini',model:'test',fullText:JSON.stringify({tasks:[{kind:'research',title:'A',prompt:'A',dependsOn:[2]}]})})),/ORCHESTRATOR_DEPENDENCY_INVALID/);
   assert.equal(pool.client.calls.some(x=>x.sql.includes('INSERT INTO tasks')),false);
 });
+
+test('default company planner fails closed until Gemini free-tier use is explicitly confirmed',async()=>{
+  const previous=process.env.NEXORA_GEMINI_FREE_TIER_CONFIRMED;
+  delete process.env.NEXORA_GEMINI_FREE_TIER_CONFIRMED;
+  try{
+    await assert.rejects(
+      ()=>orchestrateCompanyGoal(new FakePool(),{tenantId,ownerId:'user-1',goal:'Build a report',idempotencyKey:'company-run-guard'}),
+      /GEMINI_FREE_TIER_NOT_CONFIRMED/
+    );
+  }finally{
+    if(previous===undefined)delete process.env.NEXORA_GEMINI_FREE_TIER_CONFIRMED;
+    else process.env.NEXORA_GEMINI_FREE_TIER_CONFIRMED=previous;
+  }
+});
