@@ -33,9 +33,11 @@ export function readFacebookOAuthConfig(env:Record<string,string|undefined>):Fac
   if(base.protocol!=='https:'&&!(base.protocol==='http:'&&base.hostname==='localhost'))
     throw new Error('PUBLIC_BASE_URL_MUST_USE_HTTPS');
 
-  return {
-    appId,appSecret,pageId,graphApiVersion,
+  const config={
+    appId,pageId,graphApiVersion,
     redirectUri:new URL('/api/social/facebook/oauth/callback',base).toString(),
     encryptionKey
-  };
+  } as FacebookOAuthConfig;
+  Object.defineProperty(config,'appSecret',{value:appSecret,enumerable:false,writable:false,configurable:false});
+  return config;
 }
