@@ -182,6 +182,44 @@ export async function completeTenantTask(
   });
 }
 
+async function deadLetterBlockedDependents(client:import('./postgresQueue.ts').PgClient,tenantId:string,failedTaskId:string,workerId:string){
+  const blocked=await client.query<{id:string}>(
+    `WITH RECURSIVE blocked_dependents(id) AS (
+       SELECT t.id FROM tasks t
+       CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(t.checkpoint->'dependsOnTaskIds','[]'::jsonb)) dependency(task_id)
+       WHERE t.tenant_id=$1 AND dependency.task_id=$2 AND t.state IN ('queued','retry_wait')
+       UNION
+       SELECT t.id FROM tasks t
+       CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(t.checkpoint->'dependsOnTaskIds','[]'::jsonb)) dependency(task_id)
+       JOIN blocked_dependents blocked ON dependency.task_id=blocked.id::text
+       WHERE t.tenant_id=$1 AND t.state IN ('queued','retry_wait')
+     ), moved AS (
+       UPDATE tasks t SET state='dead_letter',last_error='DEPENDENCY_FAILED',
+         lease_owner=NULL,lease_until=NULL,updated_at=now()
+       FROM blocked_dependents blocked
+       WHERE t.tenant_id=$1 AND t.id=blocked.id AND t.state IN ('queued','retry_wait')
+       RETURNING t.id
+     ) SELECT id FROM moved`,
+    [tenantId,failedTaskId]
+  );
+  for(const dependent of blocked.rows){
+    await client.query(
+      `UPDATE company_agent_runs SET status='dead_letter',error='DEPENDENCY_FAILED',finished_at=now()
+       WHERE tenant_id=$1 AND task_id=$2`,
+      [tenantId,dependent.id]
+    );
+    await client.query(
+      `UPDATE company_runs SET status='failed',updated_at=now()
+       WHERE tenant_id=$1 AND id=(SELECT company_run_id FROM company_agent_runs WHERE tenant_id=$1 AND task_id=$2 LIMIT 1)`,
+      [tenantId,dependent.id]
+    );
+    await client.query(
+      "INSERT INTO audit_logs(tenant_id,actor,event,entity_type,entity_id,details) VALUES($1,$2,'task.dependency_failed','task',$3,$4::jsonb)",
+      [tenantId,workerId,dependent.id,JSON.stringify({failedPrerequisiteTaskId:failedTaskId})]
+    );
+  }
+}
+
 export async function failTenantTask(
   pool:PgPool,tenantId:string,task:QueueTask,workerId:string,error:string
 ){
@@ -211,6 +249,7 @@ export async function failTenantTask(
         [tenantId,task.id,task.attempt,safeError]
       );
     }
+    if(dead)await deadLetterBlockedDependents(client,tenantId,task.id,workerId);
     await client.query("INSERT INTO audit_logs(tenant_id,actor,event,entity_type,entity_id,details) VALUES($1,$2,$3,'task',$4,$5::jsonb)",
       [tenantId,workerId,dead?'task.dead_letter':'task.retry_scheduled',task.id,JSON.stringify({attempt:task.attempt,delayMs,error:safeError})]);
   });
