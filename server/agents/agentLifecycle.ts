@@ -16,7 +16,7 @@ export async function runAgentLifecycle<T>(input:{
     input.signal.addEventListener('abort',abortListener,{once:true});
   });
   try{
-    const work=Promise.resolve().then(input.run).then<AgentLifecycleResult<T>>(
+    const work=Promise.resolve().then(input.run).then<AgentLifecycleResult<T>,AgentLifecycleResult<T>>(
       output=>({status:'succeeded',output}),
       error=>({status:'failed',error:safeErrorCode(error)})
     );

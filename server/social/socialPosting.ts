@@ -87,7 +87,7 @@ export async function scheduleApprovedSocialPost(pool:PgPool,input:{tenantId:str
  return withTenant(pool,{tenantId:input.tenantId},async client=>{
   const r=await client.query(`UPDATE social_posts SET status='approved',scheduled_at=$1,available_at=$1,updated_at=now()
    WHERE tenant_id=$2 AND id=$3 AND status='queued' AND policy_status='passed'
-   RETURNING id,platform,status,scheduled_at`,[when.toISOString(),input.tenantId,input.postId]);
+   RETURNING id,platform,status,scheduled_at`,[when,input.tenantId,input.postId]);
   if(r.rowCount!==1)throw new Error('POST_MUST_BE_POLICY_CLEARED_AND_APPROVED_BEFORE_SCHEDULING');
   return r.rows[0];
  });

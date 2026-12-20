@@ -16,7 +16,6 @@ function credentials(){
  if(base.protocol!=='https:'&&base.hostname!=='localhost')throw new Error('PUBLIC_BASE_URL_MUST_USE_HTTPS');
  return {appId,appSecret,pageId,graphApiVersion,redirectUri:new URL('/api/social/facebook/oauth/callback',base).toString(),encryptionKey};
 }
-function stateSecret(secret:string){return crypto.createHash('sha256').update('nexora-facebook-oauth-state:'+secret).digest();}
 export function encryptFacebookToken(token:string,key:Buffer){
  return encryptOAuthToken(token,key);
 }
