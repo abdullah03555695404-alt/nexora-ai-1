@@ -66,6 +66,8 @@ export async function runFairWorker(
   let loops=0;
   while(!signal.aborted){
     if(!(await control.waitUntilResumed(signal)))break;
+    if(control.status==='stopped')break;
+    if(control.status==='paused')continue;
     try{
       const work=await Promise.all(Array.from({length:concurrency},()=>processOneFairTenantTask(
         pool,handlers,{workerId:options.workerId,leaseSeconds:options.leaseSeconds,heartbeatMs:options.heartbeatMs},
