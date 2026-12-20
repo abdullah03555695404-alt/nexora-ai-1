@@ -6,7 +6,7 @@ test('readiness is ready only when database, worker and at least one adapter are
   const snapshot=buildReadinessSnapshot({databaseReady:true,workerEnabled:true,queueDepth:4,runningTasks:2,adapters:['gemini','mock-social']});
   assert.equal(snapshot.status,'ready');
   assert.deepEqual(snapshot.queue,{queued:4,running:2});
-  assert.deepEqual(snapshot.agentRunner,{enabled:true,status:'running'});
+  assert.deepEqual(snapshot.agentRunner,{enabled:true,status:'enabled'});
   assert.deepEqual(snapshot.adapters,{ready:true,available:['gemini','mock-social']});
 });
 
