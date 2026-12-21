@@ -5,10 +5,15 @@ import {
   createTask,dailyCount,listTasks,getTask,eventList,metrics,workerList,dispatch,hrStatus
 } from '../agents/agentHr.ts';
 import {DEFAULT_AGENT_POLICY} from '../agents/agentTypes.ts';
+import {getAgentPlatformCatalog} from '../agents/agentPlatformCatalog.ts';
 
 export const agentRoutes=Router();
 const kinds=new Set(['research','code','image','website','app']);
 agentRoutes.use(requireAuth);
+
+agentRoutes.get('/agents/platforms',(_req,res)=>{
+  res.json(getAgentPlatformCatalog());
+});
 
 agentRoutes.post('/agents/tasks',async(req:AuthedRequest,res:Response)=>{
   try{
