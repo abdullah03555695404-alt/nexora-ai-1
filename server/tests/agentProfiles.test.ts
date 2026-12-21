@@ -21,3 +21,12 @@ test('unknown task kinds fail safe to reviewer guidance',()=>{
   assert.equal(profile.role,'reviewer');
   assert.match(profile.systemPrompt,/security|reliability|privacy|cost/i);
 });
+
+test('uses an explicitly assigned employee role for queued tasks',()=>{
+  const profile=getAgentProfile('research','security_operations');
+  assert.equal(profile.role,'security_operations');
+  assert.match(profile.systemPrompt,/security signals|vulnerabilities/i);
+});
+test('rejects unknown employee role assignments',()=>{
+  assert.throws(()=>getAgentProfile('research','not_an_employee'),/AGENT_ROLE_INVALID/);
+});
