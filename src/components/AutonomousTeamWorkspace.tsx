@@ -233,7 +233,7 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
         <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-semibold">{lang==='ur'?'NEXORA کے AI ملازمین':'NEXORA AI Employees'}</h3>
-            <span className="text-[11px] text-[var(--muted)]">{employees.length} / 38</span>
+            <span className="text-[11px] text-[var(--muted)]">{employees.length} / 40</span>
           </div>
           {employeesError&&<p className="text-xs text-amber-500">{employeesError}</p>}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
