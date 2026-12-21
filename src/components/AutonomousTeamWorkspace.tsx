@@ -54,6 +54,8 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
   const [companyRunId,setCompanyRunId]=useState<string|null>(null);
   const [opsStatus,setOpsStatus]=useState<{status:string;activeWorkers:number;tasks:Array<{state:string;count:number}>;media:Array<{status:string;count:number}>;social:Array<{status:string;count:number}>}|null>(null);
   const [opsError,setOpsError]=useState('');
+  const [platforms,setPlatforms]=useState<Array<{id:string;name:string;url:string;category:string;capabilities:string[];status:string;notes:string}>>([]);
+  const [platformsError,setPlatformsError]=useState('');
   useEffect(()=>{
     let alive=true;
     const refresh=async()=>{
@@ -67,6 +69,20 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
     void refresh();
     const timer=setInterval(()=>void refresh(),15000);
     return()=>{alive=false;clearInterval(timer);};
+  },[authToken]);
+
+  useEffect(()=>{
+    let alive=true;
+    const load=async()=>{
+      try{
+        const response=await apiFetch('/api/agents/platforms',{method:'GET'},authToken);
+        const data=await response.json() as {platforms?:Array<{id:string;name:string;url:string;category:string;capabilities:string[];status:string;notes:string}>};
+        if(!response.ok||!Array.isArray(data.platforms))throw new Error('Platform directory unavailable');
+        if(alive){setPlatforms(data.platforms);setPlatformsError('');}
+      }catch(error){if(alive)setPlatformsError(error instanceof Error?error.message:'Platform directory unavailable');}
+    };
+    void load();
+    return()=>{alive=false;};
   },[authToken]);
 
   const runningRef = useRef(false);
@@ -198,6 +214,21 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
             <div className="rounded-xl bg-[var(--surface-2)] p-3"><p className="text-[11px] text-[var(--muted)]">Social posts</p><p className="text-xl font-semibold">{opsStatus?.social.reduce((n,x)=>n+x.count,0)??'—'}</p></div>
           </div>
           <p className="text-[11px] text-[var(--muted)]">Refreshes every 15 seconds. Counts are tenant-scoped database records, not proof of external provider availability.</p>
+        </section>
+        <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">{lang==='ur'?'بیرونی AI پلیٹ فارمز':'External AI Platforms'}</h3>
+            <span className="text-[11px] text-[var(--muted)]">{platforms.length} {lang==='ur'?'درج شدہ':'listed'}</span>
+          </div>
+          {platformsError&&<p className="text-xs text-amber-500">{platformsError}</p>}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {platforms.map(platform=><article key={platform.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2"><a href={platform.url} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-[var(--accent)] underline underline-offset-2">{platform.name}</a><span className="text-[10px] rounded-md px-2 py-1 bg-amber-500/10 text-amber-500">{lang==='ur'?'ابھی منسلک نہیں':'Not connected'}</span></div>
+              <p className="text-[11px] text-[var(--muted)]">{platform.capabilities.join(' · ')}</p>
+              <p className="text-[11px] text-[var(--muted)]">{platform.notes}</p>
+            </article>)}
+          </div>
+          <p className="text-[11px] text-[var(--muted)]">{lang==='ur'?'یہ اصل پلیٹ فارمز کے لنکس ہیں؛ اکاؤنٹ/API اجازت کے بغیر ان کی طرف سے کام چلانے کا دعویٰ نہیں کیا جاتا۔':'Official platform links. Live execution requires each provider account/API authorization.'}</p>
         </section>
         {/* Header */}
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 space-y-3">
