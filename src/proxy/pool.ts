@@ -52,6 +52,7 @@ export class ProxyPoolManager {
         proxy.port < 1 ||
         proxy.port > 65_535 ||
         !["http", "https", "socks5"].includes(proxy.protocol) ||
+        typeof proxy.isHealthy !== "boolean" ||
         !Number.isSafeInteger(proxy.failCount) ||
         proxy.failCount < 0 ||
         !Number.isFinite(proxy.cooldownUntil) ||
