@@ -54,7 +54,7 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
   const [companyRunId,setCompanyRunId]=useState<string|null>(null);
   const [opsStatus,setOpsStatus]=useState<{status:string;activeWorkers:number;tasks:Array<{state:string;count:number}>;media:Array<{status:string;count:number}>;social:Array<{status:string;count:number}>}|null>(null);
   const [opsError,setOpsError]=useState('');
-  const [platforms,setPlatforms]=useState<Array<{id:string;name:string;url:string;category:string;capabilities:string[];status:string;notes:string}>>([]);
+  const [platforms,setPlatforms]=useState<Array<{id:string;name:string;url:string;docsUrl:string;category:string;capabilities:string[];status:string;notes:string}>>([]);
   const [platformsError,setPlatformsError]=useState('');
   useEffect(()=>{
     let alive=true;
@@ -224,6 +224,7 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {platforms.map(platform=><article key={platform.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 space-y-2">
               <div className="flex items-center justify-between gap-2"><a href={platform.url} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-[var(--accent)] underline underline-offset-2">{platform.name}</a><span className="text-[10px] rounded-md px-2 py-1 bg-amber-500/10 text-amber-500">{lang==='ur'?'ابھی منسلک نہیں':'Not connected'}</span></div>
+              <a href={platform.docsUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] text-[var(--accent)] underline underline-offset-2">{lang==='ur'?'سرکاری دستاویزات':'Official documentation'}</a>
               <p className="text-[11px] text-[var(--muted)]">{platform.capabilities.join(' · ')}</p>
               <p className="text-[11px] text-[var(--muted)]">{platform.notes}</p>
             </article>)}
