@@ -151,3 +151,19 @@ test("rejects non-boolean runtime health state", () => {
     /INVALID_PROXY_ENDPOINT/,
   );
 });
+
+test("rejects fractional and unsafe endpoint timestamps", () => {
+  const base = proxy("p1");
+  for (const field of ["cooldownUntil", "lastUsedAt"] as const) {
+    for (const value of [0.5, Number.MAX_SAFE_INTEGER + 1]) {
+      const malformed = { ...base, [field]: value } as ProxyEndpoint;
+      assert.throws(
+        () => new ProxyPoolManager([malformed], {
+          maxFailuresBeforeCooldown: 3,
+          cooldownMs: 120_000,
+        }),
+        /INVALID_PROXY_ENDPOINT/,
+      );
+    }
+  }
+});
