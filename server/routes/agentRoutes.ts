@@ -4,7 +4,7 @@ import {requireAuth,requireAdmin,type AuthedRequest} from '../middleware/auth.ts
 import {
   createTask,dailyCount,listTasks,getTask,eventList,metrics,workerList,dispatch,hrStatus
 } from '../agents/agentHr.ts';
-import {DEFAULT_AGENT_POLICY} from '../agents/agentTypes.ts';
+import {DEFAULT_AGENT_POLICY,ROLE_SYSTEM_PROMPTS} from '../agents/agentTypes.ts';
 import {getAgentPlatformCatalog} from '../agents/agentPlatformCatalog.ts';
 import {getNexoraWorkforce} from '../agents/agentWorkforce.ts';
 
@@ -23,8 +23,9 @@ agentRoutes.get('/agents/platforms',(_req,res)=>{
 agentRoutes.post('/agents/tasks',async(req:AuthedRequest,res:Response)=>{
   try{
     const owner=req.auth!.user!.id;
-    const {kind,title,prompt,payload,priority}=req.body||{};
-    if(!kinds.has(kind)||typeof prompt!=='string'||!prompt.trim()||prompt.length>20000){
+    const {kind,title,prompt,payload,priority,assignedRole}=req.body||{};
+    if(!kinds.has(kind)||typeof prompt!=='string'||!prompt.trim()||prompt.length>20000||
+       (assignedRole!==undefined&&(typeof assignedRole!=='string'||!Object.prototype.hasOwnProperty.call(ROLE_SYSTEM_PROMPTS,assignedRole)))){
       res.status(400).json({error:'Valid kind and prompt (1–20000 chars) required.'});
       return;
     }
@@ -34,7 +35,7 @@ agentRoutes.post('/agents/tasks',async(req:AuthedRequest,res:Response)=>{
     }
     const task=await createTask({
       ownerId:owner,kind,title:typeof title==='string'?title.slice(0,160):kind+' task',
-      prompt:prompt.trim(),payload:payload&&typeof payload==='object'?payload:{},
+      prompt:prompt.trim(),payload:{...(payload&&typeof payload==='object'&&!Array.isArray(payload)?payload:{}),...(assignedRole?{assignedRole}:{})},
       priority:Number(priority)||0,maxAttempts:DEFAULT_AGENT_POLICY.maxAttempts
     });
     res.status(201).json({task});
