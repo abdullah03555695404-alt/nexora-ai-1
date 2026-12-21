@@ -55,9 +55,9 @@ export class ProxyPoolManager {
         typeof proxy.isHealthy !== "boolean" ||
         !Number.isSafeInteger(proxy.failCount) ||
         proxy.failCount < 0 ||
-        !Number.isFinite(proxy.cooldownUntil) ||
+        !Number.isSafeInteger(proxy.cooldownUntil) ||
         proxy.cooldownUntil < 0 ||
-        !Number.isFinite(proxy.lastUsedAt) ||
+        !Number.isSafeInteger(proxy.lastUsedAt) ||
         proxy.lastUsedAt < 0
       ) {
         throw new TypeError("INVALID_PROXY_ENDPOINT");
