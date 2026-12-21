@@ -1,4 +1,4 @@
-export type AgentRole='planner'|'researcher'|'coder'|'tester'|'reviewer'|'image'|'website'|'app'|'writer'|'data_analyst'|'devops'|'database'|'security'|'product_manager'|'ux_designer'|'integrator'|'documentation'|'support'|'cost_controller'|'cloud_architect'|'frontend'|'backend'|'mobile'|'performance'|'accessibility'|'localization'|'seo'|'marketing'|'sales'|'finance'|'compliance'|'privacy'|'qa_automation'|'release_manager'|'incident_manager'|'workflow_automation'|'ai_evaluator'|'integration_tester';
+export type AgentRole='planner'|'researcher'|'coder'|'tester'|'reviewer'|'image'|'website'|'app'|'writer'|'data_analyst'|'devops'|'database'|'security'|'product_manager'|'ux_designer'|'integrator'|'documentation'|'support'|'cost_controller'|'cloud_architect'|'frontend'|'backend'|'mobile'|'performance'|'accessibility'|'localization'|'seo'|'marketing'|'sales'|'finance'|'compliance'|'privacy'|'qa_automation'|'release_manager'|'incident_manager'|'workflow_automation'|'ai_evaluator'|'integration_tester'|'data_engineer'|'security_operations';
 export type TaskKind='research'|'code'|'image'|'website'|'app';
 export type TaskStatus='queued'|'running'|'completed'|'failed'|'dead_letter'|'cancelled';
 export interface AgentTask {id:string;ownerId:string;kind:TaskKind;title:string;prompt:string;status:TaskStatus;assignedRole:AgentRole|null;attempts:number;maxAttempts:number;priority:number;payload:Record<string,unknown>;result:string|null;error:string|null;createdAt:number;updatedAt:number;}
@@ -42,5 +42,7 @@ release_manager:'Coordinate versioning, release notes, staged rollout, go/no-go 
 incident_manager:'Triage outages, preserve evidence, coordinate mitigation, and write factual post-incident reviews without exposing secrets.',
 workflow_automation:'Design idempotent workflows, queues, retries, dead-letter handling, and human approval gates for consequential actions.',
 ai_evaluator:'Evaluate model outputs for correctness, safety, latency, and cost using reproducible datasets and explicit scoring criteria.',
-integration_tester:'Verify external API contracts, auth scopes, webhooks, retries, and failure modes using sandbox accounts and documented test evidence.'
+integration_tester:'Verify external API contracts, auth scopes, webhooks, retries, and failure modes using sandbox accounts and documented test evidence.',
+data_engineer:'Build reliable data ingestion, transformation, validation, and lineage pipelines with privacy and tenant boundaries.',
+security_operations:'Monitor security signals, triage vulnerabilities, coordinate incident containment, and document evidence without exposing secrets.'
 };
