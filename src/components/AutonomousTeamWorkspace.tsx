@@ -76,7 +76,7 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
     const load=async()=>{
       try{
         const response=await apiFetch('/api/agents/platforms',{method:'GET'},authToken);
-        const data=await response.json() as {platforms?:Array<{id:string;name:string;url:string;category:string;capabilities:string[];status:string;notes:string}>};
+        const data=await response.json() as {platforms?:Array<{id:string;name:string;url:string;docsUrl:string;category:string;capabilities:string[];status:string;notes:string}>};
         if(!response.ok||!Array.isArray(data.platforms))throw new Error('Platform directory unavailable');
         if(alive){setPlatforms(data.platforms);setPlatformsError('');}
       }catch(error){if(alive)setPlatformsError(error instanceof Error?error.message:'Platform directory unavailable');}
