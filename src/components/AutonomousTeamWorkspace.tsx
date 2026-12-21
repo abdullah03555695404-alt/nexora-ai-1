@@ -56,6 +56,8 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
   const [opsError,setOpsError]=useState('');
   const [platforms,setPlatforms]=useState<Array<{id:string;name:string;url:string;docsUrl:string;category:string;capabilities:string[];status:string;notes:string}>>([]);
   const [platformsError,setPlatformsError]=useState('');
+  const [employees,setEmployees]=useState<Array<{id:string;title:string;department:string;responsibilities:string[];employmentStatus:string;runtimeStatus:string}>>([]);
+  const [employeesError,setEmployeesError]=useState('');
   useEffect(()=>{
     let alive=true;
     const refresh=async()=>{
@@ -85,6 +87,19 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
     return()=>{alive=false;};
   },[authToken]);
 
+  useEffect(()=>{
+    let alive=true;
+    const load=async()=>{
+      try{
+        const response=await apiFetch('/api/agents/workforce',{method:'GET'},authToken);
+        const data=await response.json() as {employees?:Array<{id:string;title:string;department:string;responsibilities:string[];employmentStatus:string;runtimeStatus:string}>};
+        if(!response.ok||!Array.isArray(data.employees))throw new Error('Employee roster unavailable');
+        if(alive){setEmployees(data.employees);setEmployeesError('');}
+      }catch(error){if(alive)setEmployeesError(error instanceof Error?error.message:'Employee roster unavailable');}
+    };
+    void load();
+    return()=>{alive=false;};
+  },[authToken]);
   const runningRef = useRef(false);
   const pausedRef = useRef(false);
   runningRef.current = running;
@@ -214,6 +229,21 @@ export const AutonomousTeamWorkspace: React.FC<AutonomousTeamWorkspaceProps> = (
             <div className="rounded-xl bg-[var(--surface-2)] p-3"><p className="text-[11px] text-[var(--muted)]">Social posts</p><p className="text-xl font-semibold">{opsStatus?.social.reduce((n,x)=>n+x.count,0)??'—'}</p></div>
           </div>
           <p className="text-[11px] text-[var(--muted)]">Refreshes every 15 seconds. Counts are tenant-scoped database records, not proof of external provider availability.</p>
+        </section>
+        <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">{lang==='ur'?'NEXORA کے AI ملازمین':'NEXORA AI Employees'}</h3>
+            <span className="text-[11px] text-[var(--muted)]">{employees.length} / 19</span>
+          </div>
+          {employeesError&&<p className="text-xs text-amber-500">{employeesError}</p>}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {employees.map(employee=><article key={employee.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 space-y-1">
+              <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold">{employee.title}</p><span className="text-[10px] rounded-md px-2 py-1 bg-amber-500/10 text-amber-500">{lang==='ur'?'ترتیب دیا گیا':'Configured'}</span></div>
+              <p className="text-[11px] text-[var(--muted)]">{employee.department}</p>
+              <ul className="list-disc pl-4 text-[11px] text-[var(--muted)]">{employee.responsibilities.map(item=><li key={item}>{item}</li>)}</ul>
+              <p className="text-[10px] text-[var(--muted)]">{lang==='ur'?'عملی حالت: ابھی چل نہیں رہا':'Runtime: not started'}</p>
+            </article>)}
+          </div>
         </section>
         <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
