@@ -1,0 +1,37 @@
+name: NEXORA CI
+
+on:
+  push:
+    branches:
+      - gemini/nexora-step-by-step
+  pull_request:
+    branches:
+      - gemini/nexora-step-by-step
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexora-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: TypeScript validation
+        run: npm run lint
+      - name: Automated tests
+        run: npm test
+      - name: Production build validation
+        run: npm run build
