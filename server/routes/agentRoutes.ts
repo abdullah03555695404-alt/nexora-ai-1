@@ -6,10 +6,15 @@ import {
 } from '../agents/agentHr.ts';
 import {DEFAULT_AGENT_POLICY} from '../agents/agentTypes.ts';
 import {getAgentPlatformCatalog} from '../agents/agentPlatformCatalog.ts';
+import {getNexoraWorkforce} from '../agents/agentWorkforce.ts';
 
 export const agentRoutes=Router();
 const kinds=new Set(['research','code','image','website','app']);
 agentRoutes.use(requireAuth);
+
+agentRoutes.get('/agents/workforce',(_req,res)=>{
+  res.json(getNexoraWorkforce());
+});
 
 agentRoutes.get('/agents/platforms',(_req,res)=>{
   res.json(getAgentPlatformCatalog());
