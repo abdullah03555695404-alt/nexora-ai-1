@@ -34,7 +34,7 @@ export function createTaskHandlers():TaskHandlers{
       },async span=>{
         const result=await streamProviderReply({
           provider:'gemini',allowFailover:false,
-          systemInstruction:getAgentProfile(task.kind).systemPrompt,
+          systemInstruction:getAgentProfile(task.kind,task.checkpoint?.assignedRole).systemPrompt,
           turns:[{role:'user',text:task.prompt}],
           onChunk:()=>{},
           signal:context.signal
