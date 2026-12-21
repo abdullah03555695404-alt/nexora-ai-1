@@ -136,3 +136,18 @@ test("does not mutate failure state when cooldown timestamp would overflow", () 
   assert.equal(state?.isHealthy, true);
   assert.equal(state?.cooldownUntil, 0);
 });
+
+test("rejects non-boolean runtime health state", () => {
+  const malformed = {
+    ...proxy("p1"),
+    isHealthy: "yes",
+  } as unknown as ProxyEndpoint;
+
+  assert.throws(
+    () => new ProxyPoolManager([malformed], {
+      maxFailuresBeforeCooldown: 3,
+      cooldownMs: 120_000,
+    }),
+    /INVALID_PROXY_ENDPOINT/,
+  );
+});
