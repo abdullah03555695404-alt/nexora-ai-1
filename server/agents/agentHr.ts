@@ -25,7 +25,7 @@ function mapTask(row:any){
   return {
     id:String(row.id),ownerId:String(row.owner_id),kind:row.kind,title:row.title,
     prompt:row.prompt,status:row.state==='succeeded'?'completed':row.state,
-    assignedRole:row.assigned_agent_id?null:roleFor[row.kind as TaskKind]||null,
+    assignedRole:row.checkpoint&&typeof row.checkpoint==='object'&&typeof row.checkpoint.assignedRole==='string'?row.checkpoint.assignedRole:(row.assigned_agent_id?null:roleFor[row.kind as TaskKind]||null),
     attempts:Number(row.attempt),maxAttempts:Number(row.max_attempts),
     priority:Number(row.priority),payload:row.checkpoint||{},result:row.result?JSON.stringify(row.result):null,
     error:row.last_error||null,createdAt:Date.parse(row.created_at),updatedAt:Date.parse(row.updated_at)
