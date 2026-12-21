@@ -50,6 +50,8 @@ const definitions:Array<Omit<NexoraEmployee,'systemPrompt'|'employmentStatus'|'r
   {id:'employee-workflow-automation',role:'workflow_automation',title:'Workflow Automation Engineer',department:'Automation',responsibilities:["Design idempotent workflows","Configure safe retries and queues","Maintain human approval gates"]},
   {id:'employee-ai-evaluator',role:'ai_evaluator',title:'AI Evaluation Engineer',department:'AI Quality',responsibilities:["Build reproducible evaluation sets","Score model quality and safety","Track latency and cost"]},
   {id:'employee-integration-tester',role:'integration_tester',title:'Integration Test Engineer',department:'Integrations QA',responsibilities:["Verify API contracts and auth scopes","Test webhooks and retries","Document sandbox evidence"]},
+  {id:'employee-data-engineer',role:'data_engineer',title:'Data Engineer',department:'Data Engineering',responsibilities:["Build validated ingestion pipelines","Maintain data lineage and quality","Protect tenant and privacy boundaries"]},
+  {id:'employee-security-operations',role:'security_operations',title:'Security Operations Analyst',department:'Security Operations',responsibilities:["Triage security signals and vulnerabilities","Coordinate incident containment","Maintain evidence without exposing secrets"]},
 ];
 
 export const NEXORA_EMPLOYEES:readonly NexoraEmployee[]=definitions.map(employee=>({
@@ -62,7 +64,7 @@ export function getNexoraWorkforce(){
     total:NEXORA_EMPLOYEES.length,
     configured:NEXORA_EMPLOYEES.length,
     running:0,
-    newlyAdded:29,
+    newlyAdded:31,
     existing:9,
     note:'Employee roles are configured in code; live execution requires an available provider and worker runtime.',
     employees:NEXORA_EMPLOYEES
